@@ -407,6 +407,23 @@ def _relevance(product, tokens) -> int:
     return score
 
 
+_SHAGGY = ("шег", "шаг", "shag", "пухнаст")
+
+
+def _long_pile_ids() -> set[int]:
+    """Rugs with a pile of 20 mm and more (what buyers call шегі)."""
+    from catalog.models import ProductSpecification
+
+    ids = set()
+    for product_id, value in ProductSpecification.objects.filter(
+        specification__title__in=("Висота ворса", "Висота ворсу")
+    ).values_list("product_id", "spec_value__title"):
+        match = re.search(r"\d+(?:[.,]\d+)?", value or "")
+        if match and float(match.group(0).replace(",", ".")) >= 20:
+            ids.add(product_id)
+    return ids
+
+
 def search_products(
     ctx: ToolContext,
     query: str = "",
@@ -421,6 +438,10 @@ def search_products(
 
     tokens = search_tokens(query or "")[:6]
     qs = _product_qs()
+    if any(t.lower().startswith(_SHAGGY) for t in tokens):
+        # No rug says "шегі" in its text: it means a long pile (20+ mm).
+        tokens = [t for t in tokens if not t.lower().startswith(_SHAGGY)]
+        qs = qs.filter(pk__in=_long_pile_ids())
     if on_sale:
         qs = qs.filter(product_attr__discount__gt=0, product_attr__quantity__gt=0).distinct()
     if only_new:

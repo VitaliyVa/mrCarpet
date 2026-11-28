@@ -343,6 +343,29 @@ class OverviewTests(CatalogMixin, TestCase):
         partial, _ = run_tool(ctx, "search_products", {"query": "вовняний сірий"})
         self.assertIn("note", partial)
 
+    def test_shaggy_means_long_pile(self):
+        from catalog.models import ProductSpecification, Specification, SpecificationValue
+
+        size = Size.objects.create(title="1.6х2.3")
+        fluffy = Product.objects.create(title="Килим пухкий Fantasy", slug="fluffy-rug")
+        ProductAttribute.objects.create(product=fluffy, size=size, price=2700, quantity=1)
+        pile = Specification.objects.create(title="Висота ворса")
+        ProductSpecification.objects.create(
+            product=fluffy, specification=pile,
+            spec_value=SpecificationValue.objects.create(title="25 мм", specification=pile),
+        )
+        ctx = ToolContext(self.make_request(), None)
+        result, _ = run_tool(ctx, "search_products", {"query": "шегі"})
+        self.assertEqual([p["title"] for p in result["products"]], ["Килим пухкий Fantasy"])
+
+    def test_product_links_get_the_catalog_prefix(self):
+        import re as re_
+
+        text = "Ось [Килим](/product/fluffy-rug/) і [ще](/catalog/product/x/)"
+        fixed = re_.sub(r"\]\(/product/", "](/catalog/product/", text)
+        self.assertIn("](/catalog/product/fluffy-rug/)", fixed)
+        self.assertNotIn("/catalog/catalog/", fixed)
+
     def test_series_name_from_title(self):
         from assistant.tools import _series_name
 

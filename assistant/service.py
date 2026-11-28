@@ -74,7 +74,7 @@ SYSTEM_PROMPT = """Ти консультант інтернет-магазину
   спершу виклич catalog_overview; новинки й знижки показуй через search_products з only_new / on_sale.
 - Ніколи не кажи, що щось зробила (зберегла, додала, оформила, передала), якщо інструмент цього
   не зробив. Дані покупця просто пам'ятаєш у розмові, ніде не "зберігаєш".
-- Посилання на товар пиши так: [Назва](/product/slug/), беручи url з інструментів.
+- Посилання на товар пиши так: [Назва](/catalog/product/slug/), беручи url з інструментів без змін.
 
 Факти:
 - Ціни, розміри, наявність, доставку, оплату бери тільки з інструментів. Нічого не вигадуй.
@@ -263,6 +263,22 @@ def _cost(model: str, usage) -> tuple[int, int, Decimal]:
     return tokens_in + cache_read + cache_write, tokens_out, cost
 
 
+def _page_product_facts(product) -> str:
+    """'; його характеристики: Склад килима: Поліпропілен, Основа: Гума' for the
+    context line, so a question about the page product is answered even when
+    the model skips get_product. '' on any failure."""
+    try:
+        from catalog.models import ProductSpecification
+
+        rows = ProductSpecification.objects.filter(product=product).values_list(
+            "specification__title", "spec_value__title"
+        )
+        facts = ", ".join(f"{n}: {v}" for n, v in rows if n and v)[:300]
+        return f"; його характеристики: {facts}" if facts else ""
+    except Exception:
+        return ""
+
+
 def visitor_context(request, page: dict | None) -> str:
     """One line the model reads before the buyer's message: where they are and
     what we already know. Built on the server from our own data: the page
@@ -282,7 +298,8 @@ def visitor_context(request, page: dict | None) -> str:
             ar = ", є примірка 3D/AR" if product.ar_status == Product.AR_STATUS_READY else ""
             parts.append(
                 f"покупець дивиться товар «{product.title}» (product_id {product.pk}{ar});"
-                " питання без назви іншого килима стосуються цього товару"
+                " питання без назви іншого килима (він, цей, такий) стосуються цього товару,"
+                " не перепитуй, про який килим мова" + _page_product_facts(product)
             )
     elif category_match:
         category = ProductCategory.objects.filter(slug=category_match.group(1)).only("title").first()
@@ -408,6 +425,9 @@ def run_turn(
     reply_text, quick = split_quick_replies(reply_text)
     # House style: no long dashes in texts for buyers.
     reply_text = re.sub(r"\s*[—–]\s*", " - ", reply_text)
+    # The model sometimes shortens /catalog/product/<slug>/ to /product/<slug>/:
+    # that page is a 404 and the product cards (matched by url) disappear.
+    reply_text = re.sub(r"\]\(/product/", "](/catalog/product/", reply_text)
     if not quick and not ctx.order_card:
         quick = fallback_quick_replies(request, reply_text)
     if not reply_text:
