@@ -1077,19 +1077,27 @@ def catalog_overview(ctx: ToolContext):
 
     from catalog.models import Product, ProductCategory, ProductSpecification
 
-    data = cache.get("assistant:overview:v3")
+    data = cache.get("assistant:overview:v4")
     if data is not None:
         return data
     products = list(_product_qs())
     in_stock = [p for p in products if _sizes(p) or _has_custom(p)]
     ids = [p.pk for p in in_stock]
+    series_of = {p.pk: _series_name(p.title) for p in in_stock}
     prices = [s_["price"] for p in in_stock for s_ in _sizes(p)]
     specs = Counter()
-    for spec, value in ProductSpecification.objects.filter(product_id__in=ids).values_list(
-        "specification__title", "spec_value__title"
+    # Per series («Mira», «Fantasy»): pile and base differ inside one series,
+    # so comparisons must not generalize from one rug.
+    series: dict = {}
+    for product_id, spec, value in ProductSpecification.objects.filter(product_id__in=ids).values_list(
+        "product_id", "specification__title", "spec_value__title"
     ):
         if spec in ("Склад килима", "Матеріал", "Висота ворсу", "Висота ворса", "Основа", "Виробник", "Країна", "Форма килима") and value:
             specs[(spec, value)] += 1
+        name = series_of.get(product_id)
+        if name and value and spec in ("Висота ворсу", "Висота ворса", "Основа"):
+            bucket = series.setdefault(name, {}).setdefault(spec, {})
+            bucket[value] = bucket.get(value, 0) + 1
     grouped: dict = {}
     for (spec, value), n in specs.most_common():
         grouped.setdefault(spec, {})[value] = n
@@ -1111,9 +1119,24 @@ def catalog_overview(ctx: ToolContext):
         "new": sum(1 for p in in_stock if product_is_novelty(p)),
         "categories": categories,
         "specs": grouped,
+        "series": dict(sorted(series.items())),
     }
-    cache.set("assistant:overview:v3", data, 600)
+    cache.set("assistant:overview:v4", data, 600)
     return data
+
+
+_SERIES_RE = re.compile(r"\b([A-Z][A-Za-z]{2,})\b")
+_NOT_SERIES = {"Grey", "Beige", "Black", "Light", "Life", "Smile", "MR"}
+
+
+def _series_name(title: str) -> str:
+    """'Килим овальний сірий Fantasy Grey 12500.16 O' -> 'Fantasy'; '' if none."""
+    if "La Rosa" in (title or ""):
+        return "La Rosa"
+    for word in _SERIES_RE.findall(title or ""):
+        if word not in _NOT_SERIES:
+            return word
+    return ""
 
 
 def cancel_order_card(ctx: ToolContext):

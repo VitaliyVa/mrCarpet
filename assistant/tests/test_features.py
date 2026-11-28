@@ -343,6 +343,14 @@ class OverviewTests(CatalogMixin, TestCase):
         partial, _ = run_tool(ctx, "search_products", {"query": "вовняний сірий"})
         self.assertIn("note", partial)
 
+    def test_series_name_from_title(self):
+        from assistant.tools import _series_name
+
+        self.assertEqual(_series_name("Килим овальний сірий Fantasy Grey 12500.16 O"), "Fantasy")
+        self.assertEqual(_series_name("Килим прямокутний Mira 24192/261"), "Mira")
+        self.assertEqual(_series_name("Килим овальний бежевий La Rosa GK503"), "La Rosa")
+        self.assertEqual(_series_name("Килим прямокутний для кухні сірий"), "")
+
 
 class NewItemsTests(CatalogMixin, TestCase):
     def test_only_new_matches_the_site_badge(self):
