@@ -17,6 +17,17 @@ export const withCheckoutLink = (message) => {
   return `${message} <a href="${CHECKOUT_PATH}" class="checkout-notification__action">Оформити замовлення</a>`;
 };
 
+// Tells other widgets (the chat assistant) that the cart changed, in this
+// tab (event) and in other tabs (localStorage "storage" event).
+export const notifyCartChanged = (data) => {
+  window.dispatchEvent(new CustomEvent("mrc:cart-changed", { detail: data }));
+  try {
+    window.localStorage.setItem("mrc_cart_changed", String(Date.now()));
+  } catch (e) {
+    /* private mode: other tabs just catch up later */
+  }
+};
+
 export const addToBasket = async (product, onSucces, analyticsMeta) => {
   try {
     const { data } = await instance.post("/cart-products/", product);
@@ -27,6 +38,7 @@ export const addToBasket = async (product, onSucces, analyticsMeta) => {
 
     updateCountBadge(".header_bottom_panel_cart", data?.quantity);
     updateBasket(data);
+    notifyCartChanged(data);
 
     const item =
       analyticsMeta ||
@@ -73,6 +85,7 @@ export const removeFromBasket = async (productId, onSucces, analyticsMeta) => {
 
     updateCountBadge(".header_bottom_panel_cart", data?.quantity);
     updateBasket(data);
+    notifyCartChanged(data);
 
     if (analyticsMeta?.item_id) {
       trackEcommerce("remove_from_cart", {
@@ -104,6 +117,7 @@ export const updateBasketItem = async ({ id, ...product }, onSucces) => {
 
     updateCountBadge(".header_bottom_panel_cart", data?.quantity);
     updateBasket(data);
+    notifyCartChanged(data);
 
     return data;
   } catch (error) {

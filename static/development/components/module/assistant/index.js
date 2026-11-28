@@ -768,6 +768,17 @@ class AssistantWidget {
   }
 
   bindSync() {
+    // The cart changed on the site itself (product page, cart page, other tab):
+    // refresh the chat's cart count and panel.
+    let cartTimer = null;
+    const cartChanged = () => {
+      clearTimeout(cartTimer);
+      cartTimer = setTimeout(() => this.loadCart(), 150);
+    };
+    window.addEventListener("mrc:cart-changed", cartChanged);
+    window.addEventListener("storage", (e) => {
+      if (e.key === "mrc_cart_changed") cartChanged();
+    });
     window.addEventListener("storage", async (e) => {
       if (e.key !== KEYS.sync || !e.newValue) return;
       let info = null;
