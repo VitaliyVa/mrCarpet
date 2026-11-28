@@ -35,7 +35,7 @@
     .catalog_inside_filter { position: fixed; top: 58px; align-self: initial; height: 100%; }
   }
   .catalog_inside-top { flex-wrap: wrap; }
-  .catalog_intro { flex-basis: 100%; order: 3; margin: 8px 0 0; max-width: 760px; color: #5f564f; font-size: 16px; line-height: 1.55; }
+  .catalog_intro { margin: 0 0 12px; }
   .catalog_seo_text { max-width: 820px; margin: 48px 0 8px; color: #2f2a26; font-size: 16px; line-height: 1.65; }
   .catalog_seo_text__body p { margin: 0 0 12px; }
   .catalog_seo_text__body ul { margin: 0 0 12px 20px; padding: 0; list-style: disc; }
@@ -46,15 +46,14 @@
   .catalog_seo_text__faq details:last-child { border-bottom: 1px solid #e8e0d8; }
   .catalog_seo_text__faq summary { cursor: pointer; font-weight: 600; }
   .catalog_seo_text__faq p { margin: 8px 0 0; }
-  .size_chips { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 20px; }
-  .size_chips__title { color: #5f564f; font-size: 14px; white-space: nowrap; }
-  .size_chips__list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .size_chips__chip { display: inline-block; padding: 6px 12px; border: 1px solid #e0d6cc; border-radius: 999px; color: #2f2a26; font-size: 14px; line-height: 1.3; white-space: nowrap; text-decoration: none; transition: border-color .2s, color .2s; }
-  .size_chips__chip:hover, .size_chips__chip:focus-visible { border-color: #a0643a; color: #a0643a; }
-  @media (max-width: 600px) {
-    .size_chips { flex-wrap: nowrap; }
-    .size_chips__list { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
-    .size_chips__list::-webkit-scrollbar { display: none; }
+  /* Popular sizes in the filter sidebar: two columns of links under the filters. */
+  .size_chips { margin: 24px 0 0; padding: 20px 0 0; border-top: 1px solid #e8e0d8; }
+  .size_chips__title { display: block; margin: 0 0 12px; color: #2f2a26; font-size: 16px; }
+  .size_chips__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .size_chips__chip { display: block; padding: 8px 6px; border: 1px solid #e0d6cc; border-radius: 8px; color: #2f2a26; font-size: 14px; line-height: 1.3; text-align: center; white-space: nowrap; text-decoration: none; transition: border-color .2s, color .2s, background-color .2s; }
+  .size_chips__chip:hover, .size_chips__chip:focus-visible { border-color: #a0643a; color: #a0643a; background-color: #faf6f2; }
+  @media (max-width: 828px) {
+    .size_chips { margin: 16px 16px 24px; }
   }
 </style>
 {% comment %} noUiSlider only styles the price slider in the filter panel, which
@@ -92,26 +91,10 @@
                 <span>{% if categorie %}{% with n=categorie.products.all|length %}{{ n }} {{ n|plural_uk:"товар,товари,товарів" }}{% endwith %}{% else %}{{ products_count }} {{ products_count|plural_uk:"товар,товари,товарів" }}{% endif %}</span>
             </div>
 
-            {% if categorie and categorie.intro and products.number == 1 %}<p class="catalog_intro">{{ categorie.intro }}</p>{% endif %}
-            {% if size_landing and size_landing.intro and products.number == 1 %}<p class="catalog_intro">{{ size_landing.intro }}</p>{% endif %}
-
             <button class="catalog_inside_filter-btn">
                 <img src="/static/utils/assets/filters.svg" alt="filters" />
             </button>
         </div>
-
-        {% comment %} Links to the size landings (/catalog/rozmir/<size>/): the only
-           indexable way into a size, the ?size= facet stays noindex. {% endcomment %}
-        {% if popular_sizes %}
-        <nav class="size_chips" aria-label="Популярні розміри">
-            <span class="size_chips__title">{% if size_landing %}Інші розміри:{% else %}Популярні розміри:{% endif %}</span>
-            <ul class="size_chips__list">
-                {% for chip in popular_sizes %}
-                <li><a href="{{ chip.url }}" class="size_chips__chip">{{ chip.label }}</a></li>
-                {% endfor %}
-            </ul>
-        </nav>
-        {% endif %}
 
         <div class="catalog_inside__content">
             <div class="catalog_inside_filter accordion_container">
@@ -259,6 +242,19 @@
                         Застосувати фільтри
                     </button>
                 </div>
+                {% comment %} Links to the size landings (/catalog/rozmir/<size>/): the only
+                   indexable way into a size, the ?size= facet stays noindex. In the
+                   sidebar, not above the products: one tap opens all rugs of that size. {% endcomment %}
+                {% if popular_sizes %}
+                <nav class="size_chips" aria-label="Популярні розміри">
+                    <span class="size_chips__title">{% if size_landing %}Інші розміри{% else %}Популярні розміри{% endif %}</span>
+                    <ul class="size_chips__list">
+                        {% for chip in popular_sizes %}
+                        <li><a href="{{ chip.url }}" class="size_chips__chip">{{ chip.label }}</a></li>
+                        {% endfor %}
+                    </ul>
+                </nav>
+                {% endif %}
             </div>
             <div class="catalog_section_bottom cart_item_wrapper{% if not products %} empty-catalog{% endif %}"{% if categorie %} data-ga-list-id="category_{{ categorie.slug }}" data-ga-list-name="Категорія: {{ categorie.title }}" data-ga-item-category="{{ categorie.title }}"{% elif size_landing %} data-ga-list-id="size_{{ size_landing.slug }}" data-ga-list-name="Розмір: {{ size_landing.label }}"{% else %} data-ga-list-id="collection" data-ga-list-name="{{ collection_title|default:'Вся колекція' }}"{% endif %} data-ga-page="{{ products.number|default:1 }}" data-ga-results="{{ products.paginator.count|default:0 }}">
 
@@ -315,8 +311,14 @@
         </div>
         {% endif %}
 
-        {% if categorie and products.number == 1 %}{% if categorie.body or categorie.faq %}
+        {% if size_landing and size_landing.intro and products.number == 1 %}
+        <section class="catalog_seo_text" aria-label="Про розмір">
+          <p class="catalog_intro">{{ size_landing.intro }}</p>
+        </section>
+        {% endif %}
+        {% if categorie and products.number == 1 %}{% if categorie.intro or categorie.body or categorie.faq %}
         <section class="catalog_seo_text" aria-label="Про категорію">
+          {% if categorie.intro %}<p class="catalog_intro">{{ categorie.intro }}</p>{% endif %}
           {% if categorie.body %}<div class="catalog_seo_text__body">{{ categorie.body|safe }}</div>{% endif %}
           {% if categorie.faq %}
           <h2 class="catalog_seo_text__title">Часті питання</h2>
