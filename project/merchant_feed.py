@@ -490,8 +490,8 @@ _TEXT_PATTERNS = (  # first match wins
 # only these products would show up as a half-empty catalog filter.
 PATTERN_BY_SLUG = {
     "kilim-fioletovo-bilii-wilma": "квітковий",
-    "kilim-slivovii-dlia-vanni-leopar": "хвилястий",
-    "kilim-smaragdovii-dlia-vanni-leopar": "хвилястий",
+    "kilim-slivovii-dlia-vanni-leopar": "тварини",
+    "kilim-smaragdovii-dlia-vanni-leopar": "тварини",
     "kilim-ovalnii-sirii-eldora-life-5792": "абстрактний",
     "kilim-ovalnii-temno-sirii-la-rosa-gk503": "мармуровий",
     "kilim-ovalnii-bezhevii-la-rosa-gk503": "мармуровий",
