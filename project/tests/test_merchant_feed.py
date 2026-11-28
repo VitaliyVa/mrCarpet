@@ -224,6 +224,14 @@ class PatternTests(PlainTestCase):
         ):
             self.assertEqual(product_pattern(_d("Килим Estera MR-452", text), []), "", text)
 
+    def test_pattern_from_photo_map_by_slug(self):
+        plain = _d("Килим Estera MR-452", "", slug="kilim-priamokutnii-buzkovii-estera-mr-452")
+        self.assertEqual(product_pattern(plain, []), "однотонний")
+        # The description and a spec still win over the photo map.
+        worded = _d("Килим Mira", "Малюнок у смуги.", slug="kilim-mira-24058160-oval")
+        self.assertEqual(product_pattern(worded, []), "смугастий")
+        self.assertEqual(product_pattern(plain, [("Малюнок", "Вензелі")]), "Вензелі")
+
 
 class DescriptionColorTests(PlainTestCase):
     def test_color_fallback_from_description(self):

@@ -485,13 +485,59 @@ _TEXT_PATTERNS = (  # first match wins
 )
 
 
+# Rugs whose title and description name no pattern: read off the product
+# photos (2026-11-28). Kept here, not as a «Малюнок» spec, because a spec on
+# only these products would show up as a half-empty catalog filter.
+PATTERN_BY_SLUG = {
+    "kilim-fioletovo-bilii-wilma": "квітковий",
+    "kilim-slivovii-dlia-vanni-leopar": "хвилястий",
+    "kilim-smaragdovii-dlia-vanni-leopar": "хвилястий",
+    "kilim-ovalnii-sirii-eldora-life-5792": "абстрактний",
+    "kilim-ovalnii-temno-sirii-la-rosa-gk503": "мармуровий",
+    "kilim-ovalnii-bezhevii-la-rosa-gk503": "мармуровий",
+    "kilim-ovalnii-sirii-itea-42016102": "абстрактний",
+    "kilim-priamokutnii-sirii-1000011093": "однотонний",
+    "kilim-priamokutnii-bezhevii-100011095": "однотонний",
+    "kilim-priamokutnii-flex-19682-91": "геометричний",
+    "kilim-napivkolo-flex-19163-80": "геометричний",
+    "kilim-ovalnii-191819": "класичний",
+    "kilim-priamokutnii-191891": "класичний",
+    "kilim-priamokutnii-sirii": "кухонний",
+    "kilim-ovalnii-siro-korichnevii-mira-24122162": "абстрактний",
+    "kilim-priamokutnii-siro-korichnevii-mira-24122162": "абстрактний",
+    "kilim-ovalnii-oranzhevo-zhovtii": "абстрактний",
+    "kilim-ovalnii-sinii-legenda-0391": "класичний",
+    "kilim-priamokutnii-mira-24192261": "абстрактний",
+    "kilim-ovalnii-oksi-38025608": "геометричний",
+    "kilim-ovalnii-sirii-fantasy-grey-1250016-o": "однотонний",
+    "kilim-ovalnii-bezhevii-fantasy-beige-1250090-o": "однотонний",
+    "kilim-ovalnii-korichnevii-mira-24058120": "абстрактний",
+    "kilim-priamokutnii-korichnevii-mira-24161120": "мармуровий",
+    "kilim-priamokutnii-grafit-estera-mr-black": "однотонний",
+    "kilim-priamokutnii-svitlo-sirii-estera-mr-461-light-grey": "однотонний",
+    "kilim-priamokutnii-bezhevii-estera-mr-460-beige": "однотонний",
+    "kilim-priamokutnii-bilii-estera-mr-453": "однотонний",
+    "kilim-priamokutnii-buzkovii-estera-mr-452": "однотонний",
+    "kilim-mira-24058160-oval": "абстрактний",
+    "kilim-priamokutnii-grafit-teppich-smile-507099805": "однотонний",
+    "kilim-kruglii-grafit-teppich-smile-507822705": "однотонний",
+    "kilim-pid-dveri-zelenii": "геометричний",
+}
+
+
 def product_pattern(product, specs) -> str:
     """Google pattern: a «Малюнок» / «Візерунок» spec, else a short Ukrainian
     word from what the title and description say about the rug ('однотонний',
-    'абстрактний', 'класичний', ...). '' when neither says it clearly."""
+    'абстрактний', 'класичний', ...), else the photo-based PATTERN_BY_SLUG.
+    '' when none of them says it."""
     spec = _spec(specs, *PATTERN_SPEC_KEYS)
     if spec:
         return spec[:100]
+    found = _text_pattern(product)
+    return found or PATTERN_BY_SLUG.get(getattr(product, "slug", "") or "", "")
+
+
+def _text_pattern(product) -> str:
     title = _clean(product.title).lower()
     for value, regex in _TITLE_PATTERNS:
         if regex.search(title):
