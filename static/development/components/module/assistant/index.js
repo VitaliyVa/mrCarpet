@@ -521,7 +521,17 @@ class AssistantWidget {
     this.bindResize($(".assistant-resize"));
     this.bindMove($(".assistant-move"));
     this.applyPos(local.json(KEYS.pos));
-    window.addEventListener("resize", () => this.applyPos(this.pos, true));
+    let refit = 0;
+    window.addEventListener("resize", () => {
+      this.applyPos(this.pos, true);
+      this.fitToScreen();
+      // висота панелі анімується 0,4 с за новим вікном: ще раз, коли вона встала
+      clearTimeout(refit);
+      refit = setTimeout(() => {
+        this.applyPos(this.pos, true);
+        this.fitToScreen();
+      }, 450);
+    });
     this.applySize(local.json(KEYS.size));
     this.autosize();
   }
@@ -551,6 +561,8 @@ class AssistantWidget {
     this.render();
     this.scrollToBottom(false);
     if (!isPhone()) setTimeout(() => this.input.focus({ preventScroll: true }), 120);
+    // після анімації відкриття: збережений розмір чи місце могли вивести шапку за екран
+    setTimeout(() => this.fitToScreen(), 550);
   }
 
   close() {
@@ -585,8 +597,10 @@ class AssistantWidget {
     let start = null;
     const move = (e) => {
       if (!start) return;
-      const maxW = window.innerWidth - 48;
-      const maxH = window.innerHeight - 48;
+      // Панель тягнеться вліво-вгору від нижнього правого кута: не далі, ніж 8 px до краю екрана,
+      // інакше шапка з кнопками «перемістити» й «закрити» виїжджає за екран.
+      const maxW = Math.min(window.innerWidth - 48, start.right - 8);
+      const maxH = Math.min(window.innerHeight - 48, start.bottom - 8);
       const w = Math.min(maxW, Math.max(MIN_W, start.w + (start.x - e.clientX)));
       const h = Math.min(maxH, Math.max(MIN_H, start.h + (start.y - e.clientY)));
       start.last = { w: Math.round(w), h: Math.round(h) };
@@ -600,12 +614,13 @@ class AssistantWidget {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", up);
       if (last) local.set(KEYS.size, JSON.stringify(last));
+      this.fitToScreen();
     };
     handle.addEventListener("pointerdown", (e) => {
       if (isPhone() || this.expanded) return;
       e.preventDefault();
       const r = this.panel.getBoundingClientRect();
-      start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height };
+      start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
       this.root.classList.add("is-resizing");
       document.addEventListener("pointermove", move);
       document.addEventListener("pointerup", up);
@@ -632,6 +647,7 @@ class AssistantWidget {
       document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerup", up);
       local.set(KEYS.pos, this.pos ? JSON.stringify(this.pos) : null);
+      this.fitToScreen();
     };
     handle.addEventListener("pointerdown", (e) => {
       if (isPhone() || this.expanded || e.button !== 0) return;
@@ -669,10 +685,39 @@ class AssistantWidget {
     if (clamp && !this.panel.hidden) {
       this.panel.style.removeProperty("translate");
       const r = this.panel.getBoundingClientRect();
-      this.pos.x = Math.max(8 - r.left, Math.min(0, this.pos.x));
-      this.pos.y = Math.max(8 - r.top, Math.min(0, this.pos.y));
+      // зсув лише вгору-вліво від кута (≤ 0): панель ніколи не опускається нижче свого кута й не виїжджає за низ екрана
+      this.pos.x = Math.min(0, Math.max(8 - r.left, this.pos.x));
+      this.pos.y = Math.min(0, Math.max(8 - r.top, this.pos.y));
     }
     this.panel.style.translate = `${this.pos.x}px ${this.pos.y}px`;
+  }
+
+  /**
+   * Шапка й лівий край панелі завжди на екрані (не ховаються за адресний рядок). Якщо панель таки вилізла
+   * (збережений розмір чи місце, менше вікно браузера), вона спершу сама опускається вниз і вправо до свого кута,
+   * а стискається лише тоді, коли опускатись уже нікуди. Нові місце й розмір запам'ятовуються.
+   */
+  fitToScreen() {
+    if (this.panel.hidden || isPhone() || this.expanded) return;
+    const m = 8;
+    let r = this.panel.getBoundingClientRect();
+    if (r.top >= m && r.left >= m) return;
+    if (this.pos) {
+      const x = Math.min(0, this.pos.x + Math.max(0, m - r.left));
+      const y = Math.min(0, this.pos.y + Math.max(0, m - r.top));
+      this.applyPos({ x, y });
+      local.set(KEYS.pos, this.pos ? JSON.stringify(this.pos) : null);
+      r = this.panel.getBoundingClientRect();
+    }
+    const overTop = m - r.top;
+    const overLeft = m - r.left;
+    if (overTop <= 0 && overLeft <= 0) return;
+    const size = {
+      w: Math.max(MIN_W, Math.round(r.width - Math.max(0, overLeft))),
+      h: Math.max(MIN_H, Math.round(r.height - Math.max(0, overTop))),
+    };
+    this.applySize(size);
+    local.set(KEYS.size, JSON.stringify(size));
   }
 
   applySize(size) {
@@ -1315,7 +1360,6 @@ class AssistantWidget {
 
   renderWelcome() {
     const box = el("div", "assistant-welcome is-new");
-    box.innerHTML = `<div class="assistant-welcome-art" aria-hidden="true">${ICONS.rug}</div>`;
     box.appendChild(el("p", "assistant-welcome-title", "Привіт! Я допоможу обрати килим"));
     box.appendChild(
       el("p", "assistant-welcome-text", "Розкажіть про кімнату, розмір чи колір. Підкажу про доставку і можу оформити замовлення прямо тут.")
@@ -1426,17 +1470,6 @@ class AssistantWidget {
         });
         card.appendChild(sizes);
       }
-      if (p.ar) {
-        const tryOn = el("button", "assistant-product-ar");
-        tryOn.type = "button";
-        tryOn.dataset.tryOn = "1";
-        tryOn.dataset.url = p.url;
-        tryOn.dataset.title = p.title;
-        tryOn.dataset.image = p.image || "";
-        tryOn.dataset.size = tryOnSize(p.sizes || []);
-        tryOn.innerHTML = `${ICONS.cube}<span>Приміряти вдома</span>`;
-        card.appendChild(tryOn);
-      }
       if (soldOut) {
         card.appendChild(el("span", "assistant-sizes-label", "Немає в наявності:"));
         const sizes = el("div", "assistant-product-sizes");
@@ -1448,6 +1481,18 @@ class AssistantWidget {
           sizes.appendChild(btn);
         });
         card.appendChild(sizes);
+      }
+      // «Приміряти вдома» завжди останнє й притиснуте до низу картки (margin-top: auto у стилях)
+      if (p.ar) {
+        const tryOn = el("button", "assistant-product-ar");
+        tryOn.type = "button";
+        tryOn.dataset.tryOn = "1";
+        tryOn.dataset.url = p.url;
+        tryOn.dataset.title = p.title;
+        tryOn.dataset.image = p.image || "";
+        tryOn.dataset.size = tryOnSize(p.sizes || []);
+        tryOn.innerHTML = `${ICONS.cube}<span>Приміряти вдома</span>`;
+        card.appendChild(tryOn);
       }
       return card;
     });

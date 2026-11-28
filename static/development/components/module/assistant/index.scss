@@ -496,23 +496,6 @@ body:has(.header.active, .header_bottom_panel_search.active, .catalog_inside_fil
   padding: 8px 4px;
 }
 
-.assistant-welcome-art {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 14px;
-  border-radius: 18px;
-  background: $accent-soft;
-  color: $accent;
-
-  svg {
-    width: 30px;
-    height: 30px;
-  }
-}
-
 .assistant-welcome-title {
   margin: 0 0 6px;
   font-family: "Futura PT Medium", sans-serif;
@@ -2439,7 +2422,7 @@ body.product-ar-modal-open .assistant-widget {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  margin-top: 2px;
+  margin-top: auto; // кнопка завжди внизу картки, навіть коли розмірів менше, ніж у сусідніх
   padding: 8px 10px;
   border: 1.5px solid $accent;
   border-radius: 12px;
