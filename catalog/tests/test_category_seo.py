@@ -25,7 +25,7 @@ class CategoryPhraseTests(TestCase):
         """"В дитячу килими" is not Ukrainian; the noun has to lead."""
         self.assertEqual(category_phrase("В дитячу"), "Килими в дитячу")
         self.assertEqual(category_phrase("Для ванни"), "Килими для ванни")
-        self.assertEqual(category_phrase("Під двері"), "Килими під двері")
+        self.assertEqual(category_phrase("Під двері"), "Придверні килимки під двері")
         self.assertEqual(category_phrase("В кухню"), "Килими в кухню")
 
     def test_a_title_that_already_says_it_is_left_alone(self):

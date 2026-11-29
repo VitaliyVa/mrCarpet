@@ -33,6 +33,11 @@ def getlist(querydict, key):
 _PREPOSITIONS = ("в ", "у ", "для ", "під ", "на ", "до ", "з ")
 
 
+# Menu labels whose search phrase is not «Килими + label» (keyword research
+# 29.11.2026: «придверний килимок» 100-1k searches a month).
+_PHRASES = {"під двері": "Придверні килимки під двері"}
+
+
 @register.filter
 def category_phrase(title):
     """
@@ -55,6 +60,8 @@ def category_phrase(title):
         return ""
 
     lowered = text.lower()
+    if lowered in _PHRASES:
+        return _PHRASES[lowered]
     if "килим" in lowered:
         return text
     if lowered.startswith(_PREPOSITIONS):

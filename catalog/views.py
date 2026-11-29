@@ -186,6 +186,7 @@ def catalog_detail(request, slug):
             "breadcrumb_jsonld": dumps_jsonld(breadcrumb_graph(request, crumbs)),
             "seo_guides": get_seo_guides(categorie),
             "popular_sizes": popular_sizes(base_products),
+            "topic_links": _topic_links(),
             "og_image_url": _listing_og_image(products, categorie),
         },
     )
@@ -208,6 +209,21 @@ def catalog(request):
         products = paginator.page(paginator.num_pages)
     
     return render(request, "catalog.html", {"products": products})
+
+
+def _topic_links(exclude: str = "") -> list[dict]:
+    """Links to the theme landings that exist now (catalog/topic_landings.py),
+    for the filter sidebar. Never raises: decoration on working pages."""
+    try:
+        from . import topic_landings as tl
+
+        return [
+            {"url": tl.topic_url(slug), "label": tl.TOPICS[slug].h1}
+            for slug in tl.live_topic_slugs()
+            if slug != exclude
+        ]
+    except Exception:  # pragma: no cover - defensive
+        return []
 
 
 def _apply_product_sort(products, sort_param):
@@ -317,6 +333,7 @@ def all_collection(request):
             "current_filters": request.GET,
             "seo_guides": get_seo_guides(),
             "popular_sizes": popular_sizes(),
+            "topic_links": _topic_links(),
             "og_image_url": _listing_og_image(products),
             "breadcrumb_jsonld": dumps_jsonld(
                 breadcrumb_graph(
@@ -398,6 +415,10 @@ def size_landing(request, size):
                 "slug": landing.slug,
                 "label": landing.label,
                 "url": absolute_site_url(landing.path),
+                "path": landing.path,
+                "kind": "size",
+                "ga_id": f"size_{landing.slug}",
+                "ga_name": f"Розмір: {landing.label}",
                 "intro": sl.landing_intro(landing),
             },
             "collection_title": h1,
@@ -410,6 +431,7 @@ def size_landing(request, size):
             "current_filters": request.GET,
             "seo_guides": sl.landing_guides(landing),
             "popular_sizes": sl.popular_sizes(exclude=landing.slug),
+            "topic_links": _topic_links(),
             "og_image_url": _listing_og_image(products),
             "breadcrumb_jsonld": dumps_jsonld(
                 breadcrumb_graph(
@@ -418,6 +440,75 @@ def size_landing(request, size):
                         ("Головна", "/"),
                         ("Вся колекція", reverse("all_collection")),
                         (h1, landing.path),
+                    ],
+                )
+            ),
+        },
+    )
+
+
+def topic_landing(request, slug):
+    """Indexable page for a popular search theme that is not a category:
+    /catalog/bezvorsovi-kylymy/ (catalog/topic_landings.py). 404 below
+    MIN_PRODUCTS in stock, like the size landings."""
+    from django.http import Http404
+    from django.urls import reverse
+
+    from project.seo_jsonld import breadcrumb_graph, dumps_jsonld, faq_graph
+    from project.seo_urls import absolute_site_url
+
+    from . import size_landings as sl
+    from . import topic_landings as tl
+
+    landing = tl.get_topic_landing(slug)
+    if landing is None:
+        raise Http404("Not enough products for this page")
+
+    base_products = Product.objects.filter(pk__in=landing.product_ids)
+    products = _apply_product_sort(base_products, request.GET.get("sort"))
+    products = ProductFilter(request.GET, products).qs
+    available_filters = get_available_filters(base_products, request.GET)
+    products_count = products.count()
+    products = _paginate(request, products)
+
+    topic = landing.topic
+    return render(
+        request,
+        "catalog_inside.html",
+        {
+            "categorie": None,
+            "size_landing": {
+                "slug": topic.slug,
+                "label": topic.h1,
+                "url": absolute_site_url(landing.path),
+                "path": landing.path,
+                "kind": "topic",
+                "ga_id": f"topic_{topic.slug}",
+                "ga_name": topic.h1,
+                "intro": tl.topic_intro(landing),
+                "body": topic.body,
+                "faq": [{"q": q, "a": a} for q, a in topic.faq],
+            },
+            "collection_title": topic.h1,
+            "collection_h1": topic.h1,
+            "collection_meta_title": tl.topic_meta_title(landing),
+            "collection_meta_description": tl.topic_meta_description(landing),
+            "products_count": products_count,
+            "products": products,
+            "available_filters": available_filters,
+            "current_filters": request.GET,
+            "seo_guides": tl.topic_guides(landing),
+            "popular_sizes": sl.popular_sizes(base_products),
+            "topic_links": _topic_links(exclude=topic.slug),
+            "og_image_url": _listing_og_image(products),
+            "faq_jsonld": dumps_jsonld(faq_graph(list(topic.faq))),
+            "breadcrumb_jsonld": dumps_jsonld(
+                breadcrumb_graph(
+                    request,
+                    [
+                        ("Головна", "/"),
+                        ("Вся колекція", reverse("all_collection")),
+                        (topic.h1, landing.path),
                     ],
                 )
             ),

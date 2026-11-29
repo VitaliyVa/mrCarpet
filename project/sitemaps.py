@@ -127,10 +127,28 @@ class SizeLandingSitemap(Sitemap):
         return landing_url(item)
 
 
+class TopicLandingSitemap(Sitemap):
+    """/catalog/bezvorsovi-kylymy/ and other theme pages that exist now."""
+
+    changefreq = "weekly"
+    priority = 0.7
+
+    def items(self):
+        from catalog.topic_landings import live_topic_slugs
+
+        return live_topic_slugs()
+
+    def location(self, item):
+        from catalog.topic_landings import topic_url
+
+        return topic_url(item)
+
+
 sitemaps = {
     "static": StaticViewSitemap,
     "products": ProductSitemap,
     "categories": CategorySitemap,
     "sizes": SizeLandingSitemap,
+    "topics": TopicLandingSitemap,
     "articles": ArticleSitemap,
 }
