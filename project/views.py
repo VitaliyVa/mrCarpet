@@ -233,6 +233,28 @@ def robots_txt(request):
     )
 
 
+def llms_txt(request):
+    """/llms.txt: a plain map of the shop for AI assistants (project/ai_search.py)."""
+    from django.core.cache import cache
+
+    from project.ai_search import build_llms_txt
+
+    text = cache.get("llms_txt")
+    if text is None:
+        text = build_llms_txt()
+        cache.set("llms_txt", text, 60 * 30)
+    return HttpResponse(text, content_type="text/plain; charset=utf-8")
+
+
+def indexnow_key_file(request, key):
+    """/<key>.txt that proves to IndexNow the pings come from this site."""
+    from project.ai_search import indexnow_key
+
+    if not indexnow_key() or key != indexnow_key():
+        raise Http404
+    return HttpResponse(key, content_type="text/plain; charset=utf-8")
+
+
 def google_site_verification_file(request):
     """Google Search Console HTML-file ownership verification."""
     return HttpResponse(

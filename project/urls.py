@@ -23,6 +23,8 @@ urlpatterns = [
     ),
     path('success/', views.success, name='success'),
     path('robots.txt', views.robots_txt, name='robots_txt'),
+    path('llms.txt', views.llms_txt, name='llms_txt'),
+    re_path(r'^(?P<key>[a-f0-9]{32})\.txt$', views.indexnow_key_file, name='indexnow_key'),
     path('feeds/google-merchant.xml', views.google_merchant_feed, name='google_merchant_feed'),
     path('feeds/rozetka.xml', views.rozetka_feed, name='rozetka_feed'),
     path(

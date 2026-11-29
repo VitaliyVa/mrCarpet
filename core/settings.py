@@ -44,6 +44,9 @@ for _h in ('127.0.0.1', 'localhost'):
 # via docker-compose.prod.yml → robots Allow + index,follow on public pages.
 # Private pages (cart/checkout/…) always force noindex in templates.
 SEO_INDEXING_ENABLED = config("SEO_INDEXING_ENABLED", default=False, cast=bool)
+# IndexNow (Bing, Yandex: new articles reach ChatGPT search / Copilot faster).
+# Public by design, served at /<key>.txt; see project/ai_search.py.
+INDEXNOW_KEY = config("INDEXNOW_KEY", default="994b416148ec581fd80461a1ac952170")
 
 # Google Business Profile place id, for the "leave a review on Google" link
 # after an on-site review. Empty until the profile is verified (Google does

@@ -165,5 +165,16 @@ def post(request, slug):
                 "" if is_preview else dumps_jsonld(article_graph(request, article))
             ),
             "breadcrumb_jsonld": dumps_jsonld(breadcrumb_graph(request, crumbs)),
+            "faq_jsonld": "" if is_preview else _article_faq_jsonld(article),
         },
     )
+
+
+def _article_faq_jsonld(article) -> str:
+    """FAQPage from the article's «Часті питання» block: AI assistants and
+    Bing read the questions and answers as ready pairs."""
+    from project.ai_search import article_faq_items
+    from project.seo_jsonld import dumps_jsonld, faq_graph
+
+    items = article_faq_items(article.description)
+    return dumps_jsonld(faq_graph(items)) if items else ""

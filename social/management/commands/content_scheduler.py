@@ -79,6 +79,15 @@ def run_once(now: datetime | None = None) -> str:
         logger.exception("content scheduler pass failed")
         lines = [f"release failed: {exc}"]
     try:
+        from project.ai_search import ping_new_articles
+
+        pinged = ping_new_articles()
+        if pinged:
+            lines = list(lines or []) + [pinged]
+    except Exception as exc:
+        logger.exception("IndexNow ping failed")
+        lines = list(lines or []) + [f"indexnow failed: {exc}"]
+    try:
         lines = list(lines or []) + order_jobs(now or datetime.now(KYIV))
     finally:
         close_old_connections()

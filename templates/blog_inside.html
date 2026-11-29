@@ -24,6 +24,7 @@
 {{ block.super }}
 {% if article_jsonld %}<script type="application/ld+json">{{ article_jsonld|safe }}</script>{% endif %}
 {% if breadcrumb_jsonld %}<script type="application/ld+json">{{ breadcrumb_jsonld|safe }}</script>{% endif %}
+{% if faq_jsonld %}<script type="application/ld+json">{{ faq_jsonld|safe }}</script>{% endif %}
 {% endblock structured_data %}
 {% block styles %}
 <link rel="stylesheet" href="/static/source/pages/blog_inside/index.css?v={{ static_v }}" />
