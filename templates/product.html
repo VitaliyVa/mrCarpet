@@ -638,13 +638,12 @@
               var field = document.querySelector(".contacts-modal textarea[name='text']");
               if (!field) return;
               var note = btn.getAttribute("data-product-note");
+              var NL = String.fromCharCode(10);
               if (!field.value.trim() || field.dataset.productNote === field.value.trim()) {
-                field.value = note + "
-";
+                field.value = note + NL;
                 field.dataset.productNote = note;
               } else if (field.value.indexOf(note) === -1) {
-                field.value = note + "
-" + field.value;
+                field.value = note + NL + field.value;
               }
               setTimeout(function () {
                 field.focus();
