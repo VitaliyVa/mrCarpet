@@ -86,6 +86,8 @@ GA4_SERVICE_ACCOUNT_JSON = config("GA4_SERVICE_ACCOUNT_JSON", default="")
 # Optional path fallback (local ops/ga4/service-account.json).
 GOOGLE_APPLICATION_CREDENTIALS = config("GOOGLE_APPLICATION_CREDENTIALS", default="")
 GOOGLE_SITE_VERIFICATION = config("GOOGLE_SITE_VERIFICATION", default="")
+# Bing Webmaster Tools ownership (msvalidate.01); Bing is the index behind ChatGPT search.
+BING_SITE_VERIFICATION = config("BING_SITE_VERIFICATION", default="B13FF218696D3305AD96405904D206C5")
 # Bump on each frontend deploy so browsers bypass nginx immutable 30d JS/CSS cache.
 STATIC_ASSET_VERSION = config("STATIC_ASSET_VERSION", default="20261129k")
 
