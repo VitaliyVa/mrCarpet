@@ -232,10 +232,10 @@ class DeployDowntimeTests(SimpleTestCase):
         self._before_stop(PRE_VALIDATE)
         self.assertIn("docker run --rm \\\n", _validator_block(self.script))
         build = self._before_stop(
-            'docker compose -f docker-compose.prod.yml -f "$WORK_DIR/build-override.yml" build web tiktok-daily </dev/null'
+            'docker compose -f docker-compose.prod.yml -f "$WORK_DIR/build-override.yml" build web tiktok-daily content-scheduler </dev/null'
         )
         # built from the export of the incoming commit, not the old worktree
-        self.assertIn('"$NEXT_DIR" "$NEXT_DIR" > "$WORK_DIR/build-override.yml"', self.script[:build])
+        self.assertIn('"$NEXT_DIR" "$NEXT_DIR" "$NEXT_DIR" > "$WORK_DIR/build-override.yml"', self.script[:build])
         self._before_stop('LC_ALL=C comm -23 "$WORK_DIR/next.txt" "$WORK_DIR/tracked.txt"')
 
     def test_only_db_and_pull_inside_the_window(self):
