@@ -89,7 +89,7 @@ GOOGLE_SITE_VERIFICATION = config("GOOGLE_SITE_VERIFICATION", default="")
 # Bing Webmaster Tools ownership (msvalidate.01); Bing is the index behind ChatGPT search.
 BING_SITE_VERIFICATION = config("BING_SITE_VERIFICATION", default="B13FF218696D3305AD96405904D206C5")
 # Bump on each frontend deploy so browsers bypass nginx immutable 30d JS/CSS cache.
-STATIC_ASSET_VERSION = config("STATIC_ASSET_VERSION", default="20261129k")
+STATIC_ASSET_VERSION = config("STATIC_ASSET_VERSION", default="20261129l")
 
 # Behind nginx TLS termination (see config/mrcarpet.docker X-Forwarded-Proto).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

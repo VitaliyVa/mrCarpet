@@ -432,7 +432,7 @@ function applyFloorExtentMode() {
     FLOOR_EXTENT_MODE === "tiled" ? "tiled" : "single";
 }
 
-function applyFloor(floorId, customSrc) {
+function applyFloor(floorId, customSrc, opts = {}) {
   const wrap = document.querySelector(".product-ar-modal__viewer-wrap");
   const floorEl = document.getElementById("product-ar-floor");
   const floorTex = document.getElementById("product-ar-floor-tex");
@@ -448,9 +448,12 @@ function applyFloor(floorId, customSrc) {
     (currentFloorId === "custom" ? customFloorObjectUrl : preset?.src) ||
     null;
 
-  // Reset shared scene transform + locked top-down camera
-  resetSceneTransform();
-  resetViewerCamera();
+  // Reset shared scene transform + locked top-down camera (the tutorial keeps
+  // the angle it just showed while it switches floors).
+  if (!opts.keepView) {
+    resetSceneTransform();
+    resetViewerCamera();
+  }
 
   if (src) {
     floorTex.style.backgroundImage = `url("${src}")`;
@@ -656,6 +659,10 @@ function ensureModelViewer() {
 
     modelViewerEl.addEventListener("ar-status", (e) => {
       const status = e.detail?.status;
+      // Did the camera really open, and did the buyer place the rug?
+      if (status === "session-started" || status === "object-placed" || status === "failed") {
+        trackAr("ar_session", { status });
+      }
       // AR shows only the GLB rug — strip CSS floor for the whole session
       if (status === "session-started" || status === "object-placed") {
         setPreviewFloorHidden(true);
@@ -678,7 +685,9 @@ function ensureModelViewer() {
 }
 
 async function launchAr() {
-  trackAr("ar_launch");
+  const mvCheck = modelViewerEl || document.querySelector(".product-ar-modal__mv");
+  // camera = the phone opens AR; qr = a computer shows the QR code instead
+  trackAr("ar_launch", { mode: mvCheck?.canActivateAR ? "camera" : "qr" });
   hideQr();
   setStatus("");
   const mv = ensureModelViewer();
@@ -796,7 +805,7 @@ async function openModal(opts = {}) {
 
   modal.hidden = false;
   document.body.classList.add("product-ar-modal-open");
-  trackAr("ar_open", { trigger: opts.ar ? "link" : "button" });
+  trackAr("ar_open", { trigger: opts.ar ? "link" : opts.trigger || "button" });
   setLoading(true);
   setStatus("");
   hideQr();
@@ -818,6 +827,7 @@ async function openModal(opts = {}) {
     }
     autoArRequested = Boolean(opts.ar);
     await loadSizeIntoViewer(sizeLabel);
+    if (!opts.ar && !modal.hidden) runArTutorial();
   } catch (err) {
     trackAr("ar_error", { error_message: String(err?.message || err) });
     setStatus(err.message || String(err), true);
@@ -828,6 +838,7 @@ async function openModal(opts = {}) {
 function closeModal() {
   const modal = document.getElementById("product-ar-modal");
   if (!modal) return;
+  stopArTutorial();
   modal.hidden = true;
   document.body.classList.remove("product-ar-modal-open");
   autoArRequested = false;
@@ -869,16 +880,18 @@ export function initProductArViewer() {
   if (!root || !modal) return;
   if (!openBtn && !openBtnMobile) return;
 
-  const openHandler = (e) => {
+  // Which button opened the 3D view: gallery thumb, phone button or the big
+  // «Приміряти» block under the price (GA4 ar_open.trigger).
+  const openWith = (trigger) => (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openModal();
+    openModal({ trigger });
   };
-  openBtn?.addEventListener("click", openHandler);
-  openBtnMobile?.addEventListener("click", openHandler);
+  openBtn?.addEventListener("click", openWith("gallery_3d"));
+  openBtnMobile?.addEventListener("click", openWith("mobile_3d"));
 
   document.querySelectorAll("[data-ar-open-trigger]").forEach((el) => {
-    el.addEventListener("click", openHandler);
+    el.addEventListener("click", openWith("cta_block"));
   });
 
   document.getElementById("product-ar-launch")?.addEventListener("click", (e) => {
@@ -905,4 +918,192 @@ export function initProductArViewer() {
   });
 
   handleDeepLink();
+}
+
+
+// ── First-open tutorial: a finger tilts the rug, turns it left and right,
+// then taps two floors and the original one again. Shown on the first two
+// openings until the buyer drags the rug themselves; any touch, click, wheel
+// or key stops it at once. Skipped when the system asks for less motion. ──
+
+const TUT_COUNT_KEY = "mrc_ar_tut_count";
+const TUT_DONE_KEY = "mrc_ar_tut_done";
+const TUT_MAX_SHOWS = 2;
+let tutRun = null;
+
+function tutStore(key, value) {
+  try {
+    if (value === undefined) return window.localStorage.getItem(key);
+    window.localStorage.setItem(key, value);
+  } catch (_) {
+    /* private mode: the tutorial just shows again */
+  }
+  return null;
+}
+
+function tutShouldRun() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (tutStore(TUT_DONE_KEY) === "1") return false;
+  return Number(tutStore(TUT_COUNT_KEY) || 0) < TUT_MAX_SHOWS;
+}
+
+const TUT_HAND_SVG =
+  '<svg viewBox="0 0 24 24" width="46" height="46" aria-hidden="true">' +
+  '<path d="M18 11V6a2 2 0 0 0-4 0v1M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" fill="#fff" stroke="#3b332d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" fill="#fff" stroke="#3b332d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+  "</svg>";
+
+function stopArTutorial() {
+  if (tutRun) tutRun.abort();
+}
+
+function runArTutorial() {
+  if (tutRun || !tutShouldRun()) return;
+  const hit = document.getElementById("product-ar-scene-hit");
+  const modal = document.getElementById("product-ar-modal");
+  if (!hit || !modal) return;
+  tutStore(TUT_COUNT_KEY, String(Number(tutStore(TUT_COUNT_KEY) || 0) + 1));
+
+  const startFloor = currentFloorId;
+  let demoFloor = false;
+  let aborted = false;
+  const timers = new Set();
+
+  const hand = document.createElement("div");
+  hand.className = "product-ar-tut";
+  hand.innerHTML = `<span class="product-ar-tut__ring"></span>${TUT_HAND_SVG}<span class="product-ar-tut__label"></span>`;
+  document.body.appendChild(hand);
+  const label = hand.querySelector(".product-ar-tut__label");
+
+  // The fingertip of the icon sits near (19, 4) of the 46 px box.
+  const place = (x, y) => {
+    hand.style.transform = `translate(${x - 19}px, ${y - 4}px)`;
+  };
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        resolve();
+      }, ms);
+      timers.add(id);
+    });
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  // Move the finger and the rug together, the same maths as a real drag.
+  const drag = (x0, y0, dx, dy, ms) =>
+    new Promise((resolve) => {
+      const yaw0 = targetYaw;
+      const pitch0 = targetPitch;
+      const t0 = performance.now();
+      const step = (now) => {
+        if (aborted) return resolve();
+        const t = Math.min(1, (now - t0) / ms);
+        const k = ease(t);
+        place(x0 + dx * k, y0 + dy * k);
+        targetYaw = yaw0 - dx * k * SCENE_YAW_SENS;
+        targetPitch = clampScenePitch(pitch0 - dy * k * SCENE_PITCH_SENS);
+        if (t < 1) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+
+  const say = (text) => {
+    label.textContent = text;
+    hand.classList.toggle("has-label", Boolean(text));
+  };
+  const press = (on) => hand.classList.toggle("is-pressed", on);
+
+  const events = ["pointerdown", "wheel", "keydown", "touchstart"];
+  const cleanup = () => {
+    timers.forEach((id) => clearTimeout(id));
+    timers.clear();
+    hand.classList.remove("is-visible");
+    setTimeout(() => hand.remove(), 300);
+    events.forEach((ev) => modal.removeEventListener(ev, onUser, true));
+    tutRun = null;
+  };
+
+  const abort = () => {
+    if (aborted) return;
+    aborted = true;
+    // Put back the buyer's floor if the demo had switched it.
+    if (demoFloor && currentFloorId !== startFloor) applyFloor(startFloor, undefined, { keepView: true });
+    cleanup();
+  };
+
+  function onUser(e) {
+    if (!e.isTrusted) return;
+    // The buyer took over the rug: they know how it works now.
+    if (e.type === "pointerdown" && hit.contains(e.target)) tutStore(TUT_DONE_KEY, "1");
+    abort();
+  }
+  events.forEach((ev) => modal.addEventListener(ev, onUser, true));
+  tutRun = { abort };
+
+  const chipCenter = (id) => {
+    const chip = document.querySelector(`.product-ar-modal__floor-chip[data-floor-id="${id}"]`);
+    if (!chip) return null;
+    const r = chip.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  };
+
+  (async () => {
+    await sleep(500);
+    if (aborted) return;
+    const r = hit.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height * 0.55;
+
+    // 1. Change the angle first: a diagonal pull tilts and turns the rug a little.
+    place(cx, cy);
+    say("Потягніть, щоб змінити ракурс");
+    hand.classList.add("is-visible");
+    await sleep(450);
+    press(true);
+    await sleep(220);
+    await drag(cx, cy, -40, -70, 1100);
+    press(false);
+    await sleep(450);
+    if (aborted) return;
+
+    // 2. Then turn it right and left from the new angle.
+    say("Обертайте килим пальцем");
+    const x1 = cx - 40;
+    const y1 = cy - 70;
+    press(true);
+    await sleep(200);
+    await drag(x1, y1, 90, 0, 900);
+    await drag(x1 + 90, y1, -180, 0, 1300);
+    await drag(x1 - 90, y1, 90, 0, 900);
+    press(false);
+    await sleep(500);
+    if (aborted) return;
+
+    // 3. Floors: tap two, then the buyer's own floor again.
+    const ids = FLOOR_PRESETS.map((f) => f.id).filter((id) => id !== startFloor);
+    const demo = [
+      ids.find((id) => id === "oak-natural") || ids[1],
+      ids.find((id) => id === "marble-white") || ids[2],
+    ];
+    say("Міняйте підлогу");
+    for (const id of [...demo, startFloor]) {
+      const at = chipCenter(id);
+      if (!at || aborted) break;
+      hand.classList.add("is-moving");
+      place(at[0], at[1]);
+      await sleep(650);
+      if (aborted) return;
+      hand.classList.remove("is-moving");
+      press(true);
+      await sleep(180);
+      demoFloor = id !== startFloor;
+      applyFloor(id, undefined, { keepView: true });
+      press(false);
+      await sleep(id === startFloor ? 500 : 1100);
+    }
+    demoFloor = false;
+    if (aborted) return;
+    cleanup();
+  })();
 }

@@ -1450,3 +1450,79 @@ body.product-ar-modal-open {
     box-shadow: 0 0 0 10px rgba(164, 108, 70, 0);
   }
 }
+
+// 3D modal tutorial: a finger shows that the rug turns and floors switch
+// (ar-viewer.js runArTutorial). Fixed to the viewport, never catches clicks.
+.product-ar-tut {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100000;
+  width: 46px;
+  height: 46px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+
+  &.is-visible {
+    opacity: 1;
+  }
+
+  &.is-moving {
+    transition: opacity 0.3s ease, transform 0.6s cubic-bezier(0.45, 0, 0.25, 1);
+  }
+
+  svg {
+    position: relative;
+    display: block;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
+    transform-origin: 40% 10%;
+    transition: transform 0.18s ease;
+  }
+
+  &.is-pressed svg {
+    transform: scale(0.88) translateY(2px);
+  }
+
+  &__ring {
+    position: absolute;
+    left: 19px;
+    top: 4px;
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+    border-radius: 50%;
+    background: rgba(164, 108, 70, 0.28);
+    border: 2px solid rgba(164, 108, 70, 0.55);
+    transform: scale(0.4);
+    opacity: 0;
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+
+  &.is-pressed &__ring {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  &__label {
+    position: absolute;
+    left: 52px;
+    top: 10px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: rgba(47, 42, 38, 0.86);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+
+  &.has-label &__label {
+    opacity: 1;
+    transform: none;
+  }
+}
