@@ -47,6 +47,13 @@
   .catalog_about__body li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: #a46c46; }
   .catalog_about__body a { color: #a46c46; text-decoration: underline; text-underline-offset: 3px; }
   .catalog_about__faq .faq__items { margin-top: 0; }
+  /* The questions follow the reader down the long text (desktop). */
+  @media (min-width: 1025px) {
+    .catalog_about__faq { position: sticky; top: 110px; align-self: start; }
+  }
+  /* Less air between the page numbers and the articles. */
+  .catalog_inside .pagination { padding-bottom: 8px; }
+  .catalog_inside .catalog_seo_guides { margin-top: 24px; }
   .catalog_about__faq .faq__question-title { font-size: 20px; }
   .catalog_about__faq .faq__question-answer-text { font-size: 16px; line-height: 1.55; }
   @media (max-width: 1024px) {
