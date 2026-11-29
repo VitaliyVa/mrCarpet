@@ -23,6 +23,22 @@
     if (/^\/(success|payment)\//.test(p)) return "order";
     return "other";
   })(location.pathname, "{{ analytics_page_type|default:''|escapejs }}");
+  // Owner, staff and test browsers go to GA4 as traffic_type=internal and are
+  // dropped by the property's «Internal Traffic» data filter. A staff session
+  // marks its browser for a year, so later visits without logging in stay
+  // internal; ?mrc_internal=1 marks a test browser.
+  window.__mrInternal = (function () {
+    var staff = {% if request.user.is_staff %}true{% else %}false{% endif %};
+    var flagged = false;
+    try {
+      flagged = /(?:^|;\s*)mrc_internal=1/.test(document.cookie);
+      if (staff || /[?&]mrc_internal=1(?:&|$)/.test(location.search)) {
+        document.cookie = "mrc_internal=1; path=/; max-age=31536000; SameSite=Lax";
+        flagged = true;
+      }
+    } catch (e) {}
+    return staff || flagged;
+  })();
   window.__mrSafeLocation = (function (l) {
     var path = l.pathname
       .replace(/^\/unsubscribe\/[^/]+\//, "/unsubscribe/token/")
@@ -36,7 +52,7 @@
 {% if gtm_container_id %}
 <script>
   window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push({ page_type: window.__mrPageType });
+  window.dataLayer.push({ page_type: window.__mrPageType, traffic_type: window.__mrInternal ? "internal" : undefined });
 </script>
 <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
 new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
@@ -56,7 +72,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   gtag('js', new Date());
   gtag('config', '{{ ga4_measurement_id|escapejs }}', {
     page_type: window.__mrPageType,
-    page_location: window.__mrSafeLocation{% if ga4_user_id %},
+    page_location: window.__mrSafeLocation,
+    traffic_type: window.__mrInternal ? 'internal' : undefined{% if ga4_user_id %},
     user_id: '{{ ga4_user_id|escapejs }}'{% endif %}
   });
   (function () {
@@ -73,9 +90,27 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     ['scroll', 'pointerdown', 'touchstart', 'keydown'].forEach(function (t) {
       window.addEventListener(t, load, { once: true, passive: true });
     });
+    // Nothing is sent while the page is not on screen: Facebook and Instagram
+    // load linked pages in the background (prefetch / prerender), and those
+    // hidden loads were counted as 2-second visits from «facebook / video».
+    function visible(cb) {
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', function () { visible(cb); }, { once: true });
+      } else if (document.visibilityState === 'visible') {
+        cb();
+      } else {
+        document.addEventListener('visibilitychange', function on() {
+          if (document.visibilityState !== 'visible') return;
+          document.removeEventListener('visibilitychange', on);
+          cb();
+        });
+      }
+    }
     function later() {
-      if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 1500 });
-      else setTimeout(load, 1);
+      visible(function () {
+        if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 1500 });
+        else setTimeout(load, 1);
+      });
     }
     if (document.readyState === 'complete') later();
     else window.addEventListener('load', later, { once: true });
