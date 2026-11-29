@@ -31,6 +31,9 @@ class SeoIndexingSwitchTests(SimpleTestCase):
         self.assertIn("Disallow: /favourites/", lines)
         self.assertIn("Disallow: /checkout/", lines)
         self.assertIn("Disallow: /success/", lines)
+        self.assertIn("Disallow: /password-reset", lines)
+        self.assertIn("Disallow: /unsubscribe/", lines)
+        self.assertNotIn("Disallow: /password_reset/", lines)
         self.assertIn("Sitemap: https://mrcarpet24.com/sitemap.xml", lines)
         self.assertNotIn("Disallow: /", lines)
 

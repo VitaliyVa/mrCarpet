@@ -18,7 +18,13 @@ ROBOTS_PROD_DISALLOW = (
     "/success/",
     "/favorite/",
     "/favourites/",
-    "/password_reset/",
+    # Real route is /password-reset/ and /password-reset-confirm/<uid>/<token>/
+    # (users/urls.py), hyphen not underscore: the old "/password_reset/" matched
+    # nothing. A prefix without trailing slash covers both pages.
+    "/password-reset",
+    # Tokenised unsubscribe links (private; GA masks them to /unsubscribe/token/,
+    # which Google then crawled to a 404). Block the whole branch.
+    "/unsubscribe/",
     # JSON-only endpoints (live search, AR model): no HTML to carry a
     # noindex, so robots.txt is the only lever. Search *pages* (?q=) are
     # deliberately NOT disallowed: they are noindex, follow and Google must
