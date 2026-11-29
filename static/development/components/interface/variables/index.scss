@@ -60,9 +60,11 @@
   display: flex;
   align-items: center;
 
+  // Medium, not Bold: page titles (catalog, cart, checkout) sit in the
+  // same weight as the rest of the site's headings and don't shout.
   h1 {
-    font-family: "Futura PT Bold", sans-serif;
-    font-weight: 700;
+    font-family: "Futura PT Medium", sans-serif;
+    font-weight: 500;
     font-size: 30px;
     line-height: 38px;
     color: #453f3a;
