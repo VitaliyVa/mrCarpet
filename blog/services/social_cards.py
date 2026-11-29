@@ -41,6 +41,7 @@ CTA = "Більше порад і ці килими: посилання в пр�
 MAX_TIPS = 4
 MAX_PRODUCTS = 3
 PRODUCTS_HEADING = "Килими до цих порад"
+EMOJI_PX = 120
 
 _FONT_FILES = {
     "bold": ("static/utils/fonts/FuturaPT-Bold.ttf", "project/fonts/Inter-Bold.ttf"),
@@ -211,6 +212,48 @@ def open_image(file_field) -> Image.Image | None:
         return None
 
 
+# Colour emoji font: Noto Color Emoji on the server (apt fonts-noto-color-emoji,
+# a bitmap font that only loads at size 109), Segoe UI Emoji on Windows.
+_EMOJI_FONTS = (
+    ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", 109),
+    ("C:/Windows/Fonts/seguiemj.ttf", 109),
+)
+_emoji_font_cache: list = []
+
+
+def _emoji_font():
+    if not _emoji_font_cache:
+        found = None
+        for path, size in _EMOJI_FONTS:
+            if os.path.exists(path):
+                try:
+                    found = ImageFont.truetype(path, size)
+                    break
+                except Exception as exc:  # pragma: no cover - depends on host fonts
+                    logger.warning("emoji font %s not loaded: %s", path, exc)
+        _emoji_font_cache.append(found)
+    return _emoji_font_cache[0]
+
+
+def emoji_image(emoji: str, px: int) -> Image.Image | None:
+    """One emoji as an RGBA picture px tall, or None without an emoji font."""
+    emoji = (emoji or "").strip()
+    fnt = _emoji_font()
+    if not emoji or fnt is None:
+        return None
+    try:
+        tile = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(tile).text((20, 20), emoji, font=fnt, embedded_color=True)
+        box = tile.getbbox()
+        if not box:
+            return None
+        tile = tile.crop(box)
+        return ImageOps.contain(tile, (px, px), method=Image.LANCZOS)
+    except Exception as exc:  # pragma: no cover - depends on host fonts
+        logger.warning("emoji %r not rendered: %s", emoji, exc)
+        return None
+
+
 def cover_crop(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return ImageOps.fit(img, size, method=Image.LANCZOS, centering=(0.5, 0.45))
 
@@ -280,7 +323,7 @@ def render_cover(hook: str, cover: Image.Image | None, total: int) -> Image.Imag
     return canvas
 
 
-def render_tip(index: int, total: int, number: int, title: str, text: str) -> Image.Image:
+def render_tip(index: int, total: int, number: int, title: str, text: str, emoji: str = "") -> Image.Image:
     canvas = Image.new("RGB", (W, H), SAND)
     draw = ImageDraw.Draw(canvas)
     _mark(draw, MARGIN, MARGIN - 6, BROWN)
@@ -290,8 +333,10 @@ def render_tip(index: int, total: int, number: int, title: str, text: str) -> Im
     area_top, area_bottom = 220, H - 130
     label_h, label_gap, rule_gap, body_gap = 44, 40, 44, 52
 
+    icon = emoji_image(emoji, EMOJI_PX)
+    icon_h = icon.height + 36 if icon is not None else 0
     head = fit_text(title, "bold", box_w, 400, max_size=84, min_size=46, leading=1.1)
-    fixed = label_h + label_gap + head.height + rule_gap + 6 + body_gap
+    fixed = icon_h + label_h + label_gap + head.height + rule_gap + 6 + body_gap
     body = fit_text(
         text, "book", box_w, max(area_bottom - area_top - fixed, 60),
         max_size=50, min_size=32, leading=1.3,
@@ -299,6 +344,10 @@ def render_tip(index: int, total: int, number: int, title: str, text: str) -> Im
     block_h = fixed + body.height
     # Short tips sit in the optical centre instead of hugging the top.
     y = area_top + max(0, (area_bottom - area_top - block_h) // 2 - 30)
+    if icon is not None:
+        # The tip's emoji as a big icon above the label.
+        canvas.paste(icon, (MARGIN - 4, y), icon)
+        y += icon_h
 
     # Number badge + label.
     badge = 44
@@ -438,7 +487,11 @@ def render_article_slides(article, spec: CardSpec) -> list[Image.Image]:
         slides.append(render_products(2, total, tiles, heading=PRODUCTS_HEADING))
     first_tip = len(slides) + 1
     for i, tip in enumerate(tips, start=1):
-        slides.append(render_tip(first_tip + i - 1, total, i, tip.get("title") or "", tip.get("text") or ""))
+        slides.append(
+            render_tip(
+                first_tip + i - 1, total, i, tip.get("title") or "", tip.get("text") or "", tip.get("emoji") or ""
+            )
+        )
     return slides
 
 

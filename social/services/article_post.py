@@ -63,6 +63,22 @@ def article_specs() -> dict[str, dict]:
         for slug, spec in (specs or {}).items():
             if isinstance(spec, dict):
                 out[slug] = spec
+    # Tip icons live apart from the specs: {slug: [emoji per tip]}.
+    try:
+        icons = json.loads((SPECS_DIR / "tip_emoji.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        icons = {}
+    except Exception:  # pragma: no cover - defensive
+        logger.exception("bad tip_emoji.json")
+        icons = {}
+    for slug, emojis in (icons or {}).items():
+        spec = out.get(slug)
+        if not spec or not isinstance(emojis, list):
+            continue
+        tips = [dict(t) for t in spec.get("tips") or [] if isinstance(t, dict)]
+        for tip, emoji in zip(tips, emojis):
+            tip.setdefault("emoji", str(emoji or ""))
+        out[slug] = dict(spec, tips=tips)
     return out
 
 
@@ -95,8 +111,9 @@ def normalize_spec(spec: dict) -> dict:
             raise SpecError("кожна порада: {\"title\": ..., \"text\": ...}")
         title = str(raw.get("title") or "").strip()
         text = str(raw.get("text") or "").strip()
+        emoji = str(raw.get("emoji") or "").strip()
         if title or text:
-            tips.append({"title": title, "text": text})
+            tips.append({"title": title, "text": text, "emoji": emoji})
     if len(tips) > 4:
         raise SpecError(f"порад {len(tips)}, максимум 4 (карусель має бути короткою)")
     products = [str(s).strip().lower() for s in (spec.get("products") or []) if str(s).strip()]

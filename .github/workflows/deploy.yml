@@ -138,9 +138,11 @@ jobs:
         if [ -n "$IMAGE_INPUTS" ] || ! docker image inspect mrcarpet-web:latest >/dev/null 2>&1; then
           echo "Building images from the incoming commit, site still up (changed: ${IMAGE_INPUTS:-image missing})..."
           # same compose project and .env, only the build context is swapped
-          printf 'services:\n  web:\n    build:\n      context: %s\n  tiktok-daily:\n    build:\n      context: %s\n' \
-            "$NEXT_DIR" "$NEXT_DIR" > "$WORK_DIR/build-override.yml"
-          docker compose -f docker-compose.prod.yml -f "$WORK_DIR/build-override.yml" build web tiktok-daily </dev/null
+          # content-scheduler renders the carousel slides, so it needs the same
+          # OS packages (emoji font) as web.
+          printf 'services:\n  web:\n    build:\n      context: %s\n  tiktok-daily:\n    build:\n      context: %s\n  content-scheduler:\n    build:\n      context: %s\n' \
+            "$NEXT_DIR" "$NEXT_DIR" "$NEXT_DIR" > "$WORK_DIR/build-override.yml"
+          docker compose -f docker-compose.prod.yml -f "$WORK_DIR/build-override.yml" build web tiktok-daily content-scheduler </dev/null
         else
           echo "Image inputs unchanged; skipping rebuild (code comes from the bind mount)."
         fi
@@ -238,7 +240,7 @@ jobs:
         fi
         if [ "$PULLED_HEAD" != "$NEW_HEAD" ] && [ -n "$(git diff --name-only "$NEW_HEAD" "$PULLED_HEAD" -- $IMAGE_FILES)" ]; then
           echo "Pulled past the pre-built commit with new image inputs: rebuilding in place..."
-          docker compose -f docker-compose.prod.yml build web tiktok-daily </dev/null
+          docker compose -f docker-compose.prod.yml build web tiktok-daily content-scheduler </dev/null
         fi
 
         echo "Starting web first..."

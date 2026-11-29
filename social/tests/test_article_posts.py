@@ -514,3 +514,23 @@ class RefreshSlidesTests(MediaTestCase):
         from social.services.article_post import article_specs
 
         self.assertGreater(len(article_specs()), 50)
+
+
+class TipEmojiTests(MediaTestCase):
+    def test_specs_carry_tip_emoji(self):
+        from social.services.article_post import article_specs
+
+        article_specs.cache_clear()
+        specs = article_specs()
+        with_icons = [s for s in specs.values() if any(t.get("emoji") for t in s.get("tips") or [])]
+        self.assertGreater(len(with_icons), 100)
+
+    def test_tip_with_emoji_renders_icon(self):
+        from blog.services import social_cards
+
+        plain = social_cards.render_tip(3, 6, 1, "Порада", "Текст")
+        if social_cards.emoji_image("💧", 120) is None:
+            self.skipTest("no colour emoji font on this machine")
+        with_icon = social_cards.render_tip(3, 6, 1, "Порада", "Текст", "💧")
+        self.assertNotEqual(plain.tobytes(), with_icon.tobytes())
+        self.assertEqual(with_icon.size, (1080, 1350))

@@ -15,7 +15,8 @@ was nothing to add or Meta refused, so a post never gets a second comment.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from urllib.parse import urlencode
 
 from django.utils import timezone
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 DONE_NOTHING = "-"
 SWEEP_DAYS = 30
 SWEEP_LIMIT = 10
+#: Posts released from this moment carry the rugs on slide 2 (deploy 233c574).
+PRODUCTS_SECOND_SINCE = datetime(2026, 11, 29, 20, 0, tzinfo=dt_timezone.utc)
 
 
 def _spec_products() -> dict[str, list[str]]:
@@ -90,32 +93,71 @@ def links_comment_text(post, platform: str = "facebook") -> str:
     return "\n".join(lines)
 
 
+def _products_photo_id(post_id: str, after_switch: bool) -> str:
+    """Facebook id of the photo that shows the rugs inside a multi-photo post.
+    The rugs are slide 2 since PRODUCTS_SECOND_SINCE, the last slide before."""
+    from social.services.meta import _graph
+
+    data = _graph(
+        "GET",
+        post_id,
+        params={"fields": "attachments{subattachments.limit(20){target{id}}}"},
+    )
+    attachments = (data.get("attachments") or {}).get("data") or []
+    subs = ((attachments[0] if attachments else {}).get("subattachments") or {}).get("data") or []
+    ids = [str((s.get("target") or {}).get("id") or "") for s in subs]
+    ids = [i for i in ids if i]
+    if len(ids) < 2:
+        return ""
+    return ids[1] if after_switch else ids[-1]
+
+
 def add_links_comment(delivery) -> str:
-    """Post the comment under a published Facebook carousel. Never raises.
-    Returns the stored marker (comment id or «-»), or "" when not applicable."""
+    """Comment with the rug links under a published Facebook carousel, and the
+    same comment under the rugs photo: a photo opened on its own shows only its
+    own comments. Never raises. The marker is «<post comment>|<photo comment>»,
+    «-» in a slot that has nothing to add or failed. Returns the marker, or ""
+    when not applicable."""
     from social.models import SocialDelivery, SocialPost
+    from social.services.meta import _graph
 
     if delivery.platform != SocialDelivery.Platform.FACEBOOK:
         return ""
     if delivery.status != SocialDelivery.Status.PUBLISHED or not delivery.external_id:
         return ""
-    if delivery.links_comment_id:
-        return delivery.links_comment_id
+    current = delivery.links_comment_id or ""
+    if current == DONE_NOTHING or "|" in current:
+        return current
     post = delivery.post
     if not post.article_id or post.media_kind != SocialPost.MediaKind.PHOTOS:
         return ""
 
-    marker = DONE_NOTHING
     try:
         text = links_comment_text(post, "facebook")
-        if text:
-            from social.services.meta import _graph
-
-            data = _graph("POST", f"{delivery.external_id}/comments", data={"message": text})
-            marker = str(data.get("id") or "") or DONE_NOTHING
     except Exception:
-        logger.exception("links comment failed for delivery %s", delivery.pk)
+        logger.exception("links comment text failed for delivery %s", delivery.pk)
+        text = ""
+    if not text:
         marker = DONE_NOTHING
+    else:
+        on_post = current
+        if not on_post:
+            try:
+                data = _graph("POST", f"{delivery.external_id}/comments", data={"message": text})
+                on_post = str(data.get("id") or "") or DONE_NOTHING
+            except Exception:
+                logger.exception("links comment failed for delivery %s", delivery.pk)
+                on_post = DONE_NOTHING
+        on_photo = DONE_NOTHING
+        try:
+            after = bool(delivery.finished_at and delivery.finished_at >= PRODUCTS_SECOND_SINCE)
+            photo_id = _products_photo_id(delivery.external_id, after)
+            if photo_id:
+                data = _graph("POST", f"{photo_id}/comments", data={"message": text})
+                on_photo = str(data.get("id") or "") or DONE_NOTHING
+        except Exception:
+            logger.exception("photo links comment failed for delivery %s", delivery.pk)
+        marker = f"{on_post}|{on_photo}"
     delivery.links_comment_id = marker[:128]
     delivery.save(update_fields=["links_comment_id", "updated"])
     return marker
@@ -131,13 +173,14 @@ def sweep_links_comments(days: int = SWEEP_DAYS, limit: int = SWEEP_LIMIT) -> st
         .filter(
             platform=SocialDelivery.Platform.FACEBOOK,
             status=SocialDelivery.Status.PUBLISHED,
-            links_comment_id="",
             post__article__isnull=False,
             post__media_kind=SocialPost.MediaKind.PHOTOS,
             finished_at__gte=since,
         )
         .exclude(external_id="")
+        .exclude(links_comment_id=DONE_NOTHING)
+        .exclude(links_comment_id__contains="|")
         .order_by("finished_at")[:limit]
     )
-    added = sum(1 for d in due if add_links_comment(d) not in ("", DONE_NOTHING))
+    added = sum(1 for d in due if add_links_comment(d) not in ("", DONE_NOTHING, "-|-"))
     return f"fb product comments: {added}" if added else ""

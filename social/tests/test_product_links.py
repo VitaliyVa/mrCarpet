@@ -62,35 +62,62 @@ class ProductLinksTests(TestCase):
         self.assertNotIn("Килим D", text)  # max 3, like the slide
         self.assertLess(text.index("Килим B"), text.index("Килим A"))
 
-    @mock.patch("social.services.meta._graph", return_value={"id": "c1"})
-    def test_comment_posted_once(self, graph):
-        self.assertEqual(product_links.add_links_comment(self.fb), "c1")
-        graph.assert_called_once()
-        self.assertEqual(graph.call_args.args[1], "111_222/comments")
-        self.assertEqual(product_links.sweep_links_comments(), "")
-        graph.assert_called_once()
+    @staticmethod
+    def fake_graph(calls):
+        def graph(method, path, params=None, data=None):
+            calls.append((method, path))
+            if method == "GET":
+                subs = [{"target": {"id": f"ph{i}"}} for i in range(1, 7)]
+                return {"attachments": {"data": [{"subattachments": {"data": subs}}]}}
+            return {"id": f"c-{path.split('/')[0]}"}
+        return graph
+
+    def test_comments_on_post_and_rugs_photo_once(self):
+        calls = []
+        with mock.patch("social.services.meta._graph", side_effect=self.fake_graph(calls)):
+            self.assertEqual(product_links.add_links_comment(self.fb), "c-111_222|c-ph2")
+            self.assertEqual(product_links.sweep_links_comments(), "")
+        self.assertEqual(
+            calls, [("POST", "111_222/comments"), ("GET", "111_222"), ("POST", "ph2/comments")]
+        )
+
+    def test_old_layout_uses_last_photo(self):
+        self.fb.finished_at = product_links.PRODUCTS_SECOND_SINCE - timedelta(hours=1)
+        self.fb.save()
+        calls = []
+        with mock.patch("social.services.meta._graph", side_effect=self.fake_graph(calls)):
+            self.assertEqual(product_links.add_links_comment(self.fb), "c-111_222|c-ph6")
+
+    def test_backfills_photo_comment_for_old_marker(self):
+        self.fb.links_comment_id = "old1"
+        self.fb.save()
+        calls = []
+        with mock.patch("social.services.meta._graph", side_effect=self.fake_graph(calls)):
+            self.assertEqual(product_links.sweep_links_comments(), "fb product comments: 1")
+        self.assertEqual(calls, [("GET", "111_222"), ("POST", "ph2/comments")])
         self.fb.refresh_from_db()
-        self.assertEqual(self.fb.links_comment_id, "c1")
+        self.assertEqual(self.fb.links_comment_id, "old1|c-ph2")
 
     @mock.patch("social.services.meta._graph", side_effect=RuntimeError("no perms"))
     def test_failure_marks_dash_and_never_retries(self, graph):
-        self.assertEqual(product_links.add_links_comment(self.fb), "-")
+        self.assertEqual(product_links.add_links_comment(self.fb), "-|-")
         self.assertEqual(product_links.sweep_links_comments(), "")
-        graph.assert_called_once()
+        self.assertEqual(graph.call_count, 2)
 
-    @mock.patch("social.services.meta._graph", return_value={"id": "c1"})
-    def test_sweep_skips_instagram_old_and_video(self, graph):
+    def test_sweep_skips_instagram_old_and_video(self):
         SocialDelivery.objects.create(
             post=self.post, platform=SocialDelivery.Platform.INSTAGRAM,
             status=SocialDelivery.Status.PUBLISHED, external_id="ig1", finished_at=timezone.now(),
         )
         self.fb.finished_at = timezone.now() - timedelta(days=40)
         self.fb.save()
-        self.assertEqual(product_links.sweep_links_comments(), "")
-        graph.assert_not_called()
-        self.fb.finished_at = timezone.now()
-        self.fb.save()
-        self.assertEqual(product_links.sweep_links_comments(), "fb product comments: 1")
+        calls = []
+        with mock.patch("social.services.meta._graph", side_effect=self.fake_graph(calls)):
+            self.assertEqual(product_links.sweep_links_comments(), "")
+            self.assertEqual(calls, [])
+            self.fb.finished_at = timezone.now()
+            self.fb.save()
+            self.assertEqual(product_links.sweep_links_comments(), "fb product comments: 1")
 
     @mock.patch("social.services.meta._graph")
     def test_no_products_no_comment(self, graph):
