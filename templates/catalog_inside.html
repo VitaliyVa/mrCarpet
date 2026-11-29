@@ -65,6 +65,9 @@
 {% endblock styles %}{% block content %}
 <section class="catalog_inside first_section">
     <div class="container">
+        {% comment %} Breadcrumbs left, title centred, item count right: the same
+           head row as the cart and checkout pages. {% endcomment %}
+        <div class="catalog_inside__head">
         <div class="bread-crumbs">
             <a href="{% url 'index' %}" class="color_black_sub">Головна</a>
             <span class="color_black_sub">/</span>
@@ -85,12 +88,13 @@
                 <h1 class="catalog_inside__title">
                     {% if categorie %}{{ categorie.title|category_phrase }}{% else %}{{ collection_h1|default:collection_title }}{% endif %}
                 </h1>
-                <span>{% if categorie %}{% with n=categorie.products.all|length %}{{ n }} {{ n|plural_uk:"товар,товари,товарів" }}{% endwith %}{% else %}{{ products_count }} {{ products_count|plural_uk:"товар,товари,товарів" }}{% endif %}</span>
+                <span class="catalog_inside__count">{% if categorie %}{% with n=categorie.products.all|length %}{{ n }} {{ n|plural_uk:"товар,товари,товарів" }}{% endwith %}{% else %}{{ products_count }} {{ products_count|plural_uk:"товар,товари,товарів" }}{% endif %}</span>
             </div>
 
             <button class="catalog_inside_filter-btn">
                 <img src="/static/utils/assets/filters.svg" alt="filters" />
             </button>
+        </div>
         </div>
 
         <div class="catalog_inside__content">

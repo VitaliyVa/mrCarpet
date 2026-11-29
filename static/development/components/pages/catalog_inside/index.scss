@@ -5,6 +5,50 @@
     margin: 4px 0 0;
   }
 
+  // Head row like the cart and checkout pages: breadcrumbs on the left, the
+  // title in the real centre (the side columns are equal), the count right.
+  @media (min-width: 829px) {
+    &__head {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: end;
+      column-gap: 24px;
+
+      .bread-crumbs {
+        padding-bottom: 6px;
+      }
+    }
+
+    &-top,
+    &-top .title {
+      display: contents;
+    }
+
+    &__head &__title {
+      grid-column: 2;
+      margin: 0;
+      padding-top: 15px;
+      text-align: center;
+    }
+
+    &__head &__count {
+      grid-column: 3;
+      justify-self: end;
+      margin: 0;
+      padding-bottom: 6px;
+      color: #89817c;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+  }
+
+  // Phones: the wrapper must not box in the sticky title bar.
+  @media (max-width: 828px) {
+    &__head {
+      display: contents;
+    }
+  }
+
   &__content {
     display: flex;
     margin-top: 60px;
