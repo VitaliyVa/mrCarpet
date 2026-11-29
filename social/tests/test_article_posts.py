@@ -517,20 +517,58 @@ class RefreshSlidesTests(MediaTestCase):
 
 
 class TipEmojiTests(MediaTestCase):
-    def test_specs_carry_tip_emoji(self):
+    def tearDown(self):
+        from social.services.article_post import article_specs
+
+        article_specs.cache_clear()
+        super().tearDown()
+
+    def test_specs_carry_emoji_tip_texts(self):
+        from blog.services.social_cards import EMOJI_RE
         from social.services.article_post import article_specs
 
         article_specs.cache_clear()
         specs = article_specs()
-        with_icons = [s for s in specs.values() if any(t.get("emoji") for t in s.get("tips") or [])]
-        self.assertGreater(len(with_icons), 100)
+        with_emoji = [s for s in specs.values() if any(EMOJI_RE.search(t.get("text", "")) for t in s.get("tips") or [])]
+        self.assertGreater(len(with_emoji), 100)
 
-    def test_tip_with_emoji_renders_icon(self):
+    def test_emoji_version_used_only_when_words_match(self):
+        import json
+
+        from social.services import article_post
+
+        specs = {"a": {"tips": [{"title": "Сушіть", "text": "Не на батареї, бо гума крихне."}]}}
+        versions = {"a": [{"title": "Сушіть інакше ☀️", "text": "Не на батареї 🔥, бо гума крихне."}]}
+        article_post.article_specs.cache_clear()
+        real_read = article_post.Path.read_text
+
+        def fake_read(path, *a, **kw):
+            if path.name == "tip_emoji.json":
+                return json.dumps(versions, ensure_ascii=False)
+            if path.name.startswith("article_post_specs_"):
+                return json.dumps(specs, ensure_ascii=False)
+            return real_read(path, *a, **kw)
+
+        with mock.patch.object(article_post.Path, "glob", return_value=[article_post.SPECS_DIR / "article_post_specs_x.json"]),                 mock.patch.object(article_post.Path, "read_text", fake_read):
+            tip = article_post.article_specs()["a"]["tips"][0]
+        self.assertEqual(tip["title"], "Сушіть")  # words differ: original kept
+        self.assertEqual(tip["text"], "Не на батареї 🔥, бо гума крихне.")
+
+    def test_inline_emoji_drawn_as_picture(self):
         from blog.services import social_cards
 
-        plain = social_cards.render_tip(3, 6, 1, "Порада", "Текст")
-        if social_cards.emoji_image("💧", 120) is None:
+        if social_cards.emoji_image("💧", 50) is None:
             self.skipTest("no colour emoji font on this machine")
-        with_icon = social_cards.render_tip(3, 6, 1, "Порада", "Текст", "💧")
-        self.assertNotEqual(plain.tobytes(), with_icon.tobytes())
-        self.assertEqual(with_icon.size, (1080, 1350))
+        plain = social_cards.render_tip(3, 6, 1, "Вода", "Тільки прохолодна вода.")
+        fancy = social_cards.render_tip(3, 6, 1, "Вода 💧", "Тільки прохолодна вода 🧊.")
+        self.assertNotEqual(plain.tobytes(), fancy.tobytes())
+        colourful = sum(1 for r, g, b in fancy.getdata() if b > 200 and r < 120)
+        self.assertGreater(colourful, 200)  # the blue drop, not a grey box
+
+    def test_emoji_dropped_without_font(self):
+        from blog.services import social_cards
+
+        with mock.patch.object(social_cards, "_emoji_font", return_value=None):
+            self.assertEqual(social_cards._segments("Вода 💧 тут"), [(False, "Вода "), (False, " тут")])
+            img = social_cards.render_tip(3, 6, 1, "Вода 💧", "Текст 🧽.")
+        self.assertEqual(img.size, (1080, 1350))

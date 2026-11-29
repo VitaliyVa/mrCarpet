@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -50,6 +51,13 @@ class SpecError(ValueError):
 SPECS_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
+def _same_words(a: str, b: str) -> bool:
+    def norm(t: str) -> str:
+        return re.sub(r"\s+([,.!?:;…»)])", r"\1", " ".join((t or "").split()))
+
+    return norm(a) == norm(b)
+
+
 @lru_cache(maxsize=1)
 def article_specs() -> dict[str, dict]:
     """article slug → carousel spec, from every social/data/article_post_specs_*.json."""
@@ -63,21 +71,30 @@ def article_specs() -> dict[str, dict]:
         for slug, spec in (specs or {}).items():
             if isinstance(spec, dict):
                 out[slug] = spec
-    # Tip icons live apart from the specs: {slug: [emoji per tip]}.
+    # Emoji versions of the tip texts live apart from the specs:
+    # {slug: [{"title": ..., "text": ...} per tip]}. A version is used only
+    # when, without its emoji, it is word for word the spec's text.
     try:
-        icons = json.loads((SPECS_DIR / "tip_emoji.json").read_text(encoding="utf-8"))
+        from blog.services.social_cards import strip_emoji
+
+        versions = json.loads((SPECS_DIR / "tip_emoji.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
-        icons = {}
+        versions = {}
     except Exception:  # pragma: no cover - defensive
         logger.exception("bad tip_emoji.json")
-        icons = {}
-    for slug, emojis in (icons or {}).items():
+        versions = {}
+    for slug, tips_with_emoji in (versions or {}).items():
         spec = out.get(slug)
-        if not spec or not isinstance(emojis, list):
+        if not spec or not isinstance(tips_with_emoji, list):
             continue
         tips = [dict(t) for t in spec.get("tips") or [] if isinstance(t, dict)]
-        for tip, emoji in zip(tips, emojis):
-            tip.setdefault("emoji", str(emoji or ""))
+        for tip, fancy in zip(tips, tips_with_emoji):
+            if not isinstance(fancy, dict):
+                continue
+            for key in ("title", "text"):
+                new = str(fancy.get(key) or "")
+                if new and _same_words(strip_emoji(new), tip.get(key) or ""):
+                    tip[key] = new
         out[slug] = dict(spec, tips=tips)
     return out
 
@@ -111,9 +128,8 @@ def normalize_spec(spec: dict) -> dict:
             raise SpecError("кожна порада: {\"title\": ..., \"text\": ...}")
         title = str(raw.get("title") or "").strip()
         text = str(raw.get("text") or "").strip()
-        emoji = str(raw.get("emoji") or "").strip()
         if title or text:
-            tips.append({"title": title, "text": text, "emoji": emoji})
+            tips.append({"title": title, "text": text})
     if len(tips) > 4:
         raise SpecError(f"порад {len(tips)}, максимум 4 (карусель має бути короткою)")
     products = [str(s).strip().lower() for s in (spec.get("products") or []) if str(s).strip()]

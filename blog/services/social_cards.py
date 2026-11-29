@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -41,7 +42,6 @@ CTA = "Більше порад і ці килими: посилання в пр�
 MAX_TIPS = 4
 MAX_PRODUCTS = 3
 PRODUCTS_HEADING = "Килими до цих порад"
-EMOJI_PX = 120
 
 _FONT_FILES = {
     "bold": ("static/utils/fonts/FuturaPT-Bold.ttf", "project/fonts/Inter-Bold.ttf"),
@@ -78,6 +78,45 @@ def clean_text(text: str | None) -> str:
     return " ".join(text.split(" ")).strip()
 
 
+# Emoji inside slide text: a pictograph (plus an optional VS16) drawn as a
+# picture from the colour emoji font; the text font has no such glyphs.
+EMOJI_RE = re.compile(
+    "([🀀-🫿☀-➿⬀-⯿⌀-⏿←-⇿⤴⤵〰〽㊗㊙©®‼⁉™ℹ][️︎]?)"
+)
+EMOJI_SCALE = 0.98  # emoji height relative to the font size
+EMOJI_GAP = 0.02  # extra room on each side, relative to the font size
+
+
+def _segments(line: str) -> list[tuple[bool, str]]:
+    """[(is_emoji, piece), ...]; emoji vanish when there is no emoji font."""
+    has_font = _emoji_font() is not None
+    out: list[tuple[bool, str]] = []
+    for piece in EMOJI_RE.split(line):
+        if not piece:
+            continue
+        if EMOJI_RE.fullmatch(piece):
+            if has_font:
+                out.append((True, piece))
+        else:
+            out.append((False, piece.replace("️", "")))
+    return out
+
+
+def _emoji_w(fnt) -> float:
+    size = getattr(fnt, "size", 32)
+    return size * (EMOJI_SCALE + 2 * EMOJI_GAP)
+
+
+def text_width(line: str, fnt) -> float:
+    if not EMOJI_RE.search(line):
+        return fnt.getlength(line)
+    return sum(_emoji_w(fnt) if is_emoji else fnt.getlength(piece) for is_emoji, piece in _segments(line))
+
+
+def strip_emoji(text: str) -> str:
+    return " ".join(EMOJI_RE.sub("", text or "").replace("️", "").split())
+
+
 # --------------------------------------------------------------------------
 # Text fitting
 # --------------------------------------------------------------------------
@@ -97,7 +136,7 @@ class FittedText:
 def _split_long_word(word: str, fnt, width: int) -> list[str]:
     parts, cur = [], ""
     for ch in word:
-        if cur and fnt.getlength(cur + ch) > width:
+        if cur and text_width(cur + ch, fnt) > width:
             parts.append(cur)
             cur = ch
         else:
@@ -115,10 +154,10 @@ def wrap(text: str, fnt, width: int) -> list[str]:
     for word in text.split(" "):
         if not word:
             continue
-        pieces = [word] if fnt.getlength(word) <= width else _split_long_word(word, fnt, width)
+        pieces = [word] if text_width(word, fnt) <= width else _split_long_word(word, fnt, width)
         for piece in pieces:
             trial = f"{cur} {piece}" if cur else piece
-            if fnt.getlength(trial) <= width:
+            if text_width(trial, fnt) <= width:
                 cur = trial
             else:
                 if cur:
@@ -131,7 +170,7 @@ def wrap(text: str, fnt, width: int) -> list[str]:
 
 def _ellipsize(line: str, fnt, width: int) -> str:
     line = line.rstrip(" .,;:")
-    while line and fnt.getlength(line + "…") > width:
+    while line and text_width(line + "…", fnt) > width:
         line = line[:-1].rstrip(" .,;:")
     return line + "…"
 
@@ -177,13 +216,33 @@ def fit_prefer_one_line(text, weight, width, height, *, max_size, one_line_min, 
 
 
 def draw_text(draw, fitted: FittedText, x: int, y: int, fill, *, align="left", width=0) -> int:
-    """Draw fitted lines from the top-left corner; returns the bottom y."""
+    """Draw fitted lines from the top-left corner; returns the bottom y.
+    Emoji in a line are pasted as colour pictures sized to the text."""
     ascent_fix = int(fitted.line_height * 0.12)
+    fnt = fitted.font
+    size = getattr(fnt, "size", 32)
     for i, line in enumerate(fitted.lines):
         lx = x
         if align == "center" and width:
-            lx = x + (width - fitted.font.getlength(line)) / 2
-        draw.text((lx, y + i * fitted.line_height - ascent_fix), line, font=fitted.font, fill=fill)
+            lx = x + (width - text_width(line, fnt)) / 2
+        ly = y + i * fitted.line_height - ascent_fix
+        if not EMOJI_RE.search(line):
+            draw.text((lx, ly), line, font=fnt, fill=fill)
+            continue
+        canvas = getattr(draw, "_image", None)
+        cx = lx
+        for is_emoji, piece in _segments(line):
+            if not is_emoji:
+                draw.text((cx, ly), piece, font=fnt, fill=fill)
+                cx += fnt.getlength(piece)
+                continue
+            icon = emoji_image(piece, int(size * EMOJI_SCALE))
+            if icon is not None and canvas is not None:
+                # Centre the picture on the capital letters of the line.
+                cap = fnt.getbbox("М")
+                top = int(ly + (cap[1] + cap[3]) / 2 - icon.height / 2)
+                canvas.paste(icon, (int(cx + (_emoji_w(fnt) - icon.width) / 2), top), icon)
+            cx += _emoji_w(fnt)
     return y + fitted.height
 
 
@@ -323,7 +382,7 @@ def render_cover(hook: str, cover: Image.Image | None, total: int) -> Image.Imag
     return canvas
 
 
-def render_tip(index: int, total: int, number: int, title: str, text: str, emoji: str = "") -> Image.Image:
+def render_tip(index: int, total: int, number: int, title: str, text: str) -> Image.Image:
     canvas = Image.new("RGB", (W, H), SAND)
     draw = ImageDraw.Draw(canvas)
     _mark(draw, MARGIN, MARGIN - 6, BROWN)
@@ -333,10 +392,8 @@ def render_tip(index: int, total: int, number: int, title: str, text: str, emoji
     area_top, area_bottom = 220, H - 130
     label_h, label_gap, rule_gap, body_gap = 44, 40, 44, 52
 
-    icon = emoji_image(emoji, EMOJI_PX)
-    icon_h = icon.height + 36 if icon is not None else 0
     head = fit_text(title, "bold", box_w, 400, max_size=84, min_size=46, leading=1.1)
-    fixed = icon_h + label_h + label_gap + head.height + rule_gap + 6 + body_gap
+    fixed = label_h + label_gap + head.height + rule_gap + 6 + body_gap
     body = fit_text(
         text, "book", box_w, max(area_bottom - area_top - fixed, 60),
         max_size=50, min_size=32, leading=1.3,
@@ -344,10 +401,6 @@ def render_tip(index: int, total: int, number: int, title: str, text: str, emoji
     block_h = fixed + body.height
     # Short tips sit in the optical centre instead of hugging the top.
     y = area_top + max(0, (area_bottom - area_top - block_h) // 2 - 30)
-    if icon is not None:
-        # The tip's emoji as a big icon above the label.
-        canvas.paste(icon, (MARGIN - 4, y), icon)
-        y += icon_h
 
     # Number badge + label.
     badge = 44
@@ -487,11 +540,7 @@ def render_article_slides(article, spec: CardSpec) -> list[Image.Image]:
         slides.append(render_products(2, total, tiles, heading=PRODUCTS_HEADING))
     first_tip = len(slides) + 1
     for i, tip in enumerate(tips, start=1):
-        slides.append(
-            render_tip(
-                first_tip + i - 1, total, i, tip.get("title") or "", tip.get("text") or "", tip.get("emoji") or ""
-            )
-        )
+        slides.append(render_tip(first_tip + i - 1, total, i, tip.get("title") or "", tip.get("text") or ""))
     return slides
 
 
