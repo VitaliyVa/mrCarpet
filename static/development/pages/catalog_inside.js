@@ -23,3 +23,5 @@ import "../components/module/accordion/index";
 import "../utils/customMask";
 
 import "../components/pages/catalog_inside/index";
+// FAQ look for the category questions at the bottom of the page.
+import "../components/pages/faq/index.scss";

@@ -35,17 +35,31 @@
     .catalog_inside_filter { position: fixed; top: 58px; align-self: initial; height: 100%; }
   }
   .catalog_inside-top { flex-wrap: wrap; }
-  .catalog_intro { margin: 0 0 12px; }
-  .catalog_seo_text { max-width: 820px; margin: 48px 0 8px; color: #2f2a26; font-size: 16px; line-height: 1.65; }
-  .catalog_seo_text__body p { margin: 0 0 12px; }
-  .catalog_seo_text__body ul { margin: 0 0 12px 20px; padding: 0; list-style: disc; }
-  .catalog_seo_text__body li { margin: 0 0 6px; }
-  .catalog_seo_text__body a { color: #a0643a; text-decoration: underline; }
-  .catalog_seo_text__title { font-size: 22px; margin: 28px 0 12px; }
-  .catalog_seo_text__faq details { border-top: 1px solid #e8e0d8; padding: 12px 0; }
-  .catalog_seo_text__faq details:last-child { border-bottom: 1px solid #e8e0d8; }
-  .catalog_seo_text__faq summary { cursor: pointer; font-weight: 600; }
-  .catalog_seo_text__faq p { margin: 8px 0 0; }
+  /* About the category: full width, text left, FAQ right (FAQ look from /faq/). */
+  .catalog_about { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px 72px; margin: 0 0 72px; padding-top: 40px; border-top: 1px solid #ebeae8; color: #5c5652; }
+  .catalog_about--with-faq { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .catalog_about__title { margin: 0 0 20px; font-family: "Futura PT Medium", sans-serif; font-size: 30px; line-height: 1.2; font-weight: 500; color: #453f3a; }
+  .catalog_about .catalog_intro { margin: 0 0 18px; font-size: 20px; line-height: 1.5; color: #453f3a; }
+  .catalog_about__body { font-size: 17px; line-height: 1.65; }
+  .catalog_about__body p { margin: 0 0 14px; }
+  .catalog_about__body ul { margin: 4px 0 18px; padding: 18px 22px; list-style: none; background: #f9f5ed; border-radius: 12px; }
+  .catalog_about__body li { position: relative; margin: 0; padding: 4px 0 4px 22px; }
+  .catalog_about__body li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: #a46c46; }
+  .catalog_about__body a { color: #a46c46; text-decoration: underline; text-underline-offset: 3px; }
+  .catalog_about__faq .faq__items { margin-top: 0; }
+  .catalog_about__faq .faq__question-title { font-size: 20px; }
+  .catalog_about__faq .faq__question-answer-text { font-size: 16px; line-height: 1.55; }
+  @media (max-width: 1024px) {
+    .catalog_about--with-faq { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 600px) {
+    .catalog_about { gap: 28px; margin-bottom: 48px; padding-top: 28px; }
+    .catalog_about__title { font-size: 24px; margin-bottom: 14px; }
+    .catalog_about .catalog_intro { font-size: 17px; }
+    .catalog_about__body { font-size: 15px; }
+    .catalog_about__body ul { padding: 14px 16px; }
+    .catalog_about__faq .faq__question-title { font-size: 16px; }
+  }
   /* Popular sizes in the filter sidebar: two columns of links under the filters. */
   .size_chips { margin: 24px 0 0; padding: 20px 0 0; border-top: 1px solid #e8e0d8; }
   .size_chips__title { display: block; margin: 0 0 12px; color: #2f2a26; font-size: 16px; }
@@ -312,25 +326,6 @@
         </div>
         {% endif %}
 
-        {% if size_landing and size_landing.intro and products.number == 1 %}
-        <section class="catalog_seo_text" aria-label="Про розмір">
-          <p class="catalog_intro">{{ size_landing.intro }}</p>
-        </section>
-        {% endif %}
-        {% if categorie and products.number == 1 %}{% if categorie.intro or categorie.body or categorie.faq %}
-        <section class="catalog_seo_text" aria-label="Про категорію">
-          {% if categorie.intro %}<p class="catalog_intro">{{ categorie.intro }}</p>{% endif %}
-          {% if categorie.body %}<div class="catalog_seo_text__body">{{ categorie.body|safe }}</div>{% endif %}
-          {% if categorie.faq %}
-          <h2 class="catalog_seo_text__title">Часті питання</h2>
-          <div class="catalog_seo_text__faq">
-            {% for item in categorie.faq %}{% if item.q and item.a %}
-            <details><summary>{{ item.q }}</summary><p>{{ item.a }}</p></details>
-            {% endif %}{% endfor %}
-          </div>
-          {% endif %}
-        </section>
-        {% endif %}{% endif %}
 
         {% if seo_guides %}
         <aside class="catalog_seo_guides">
@@ -358,6 +353,39 @@
           </ul>
         </aside>
         {% endif %}
+
+        {% comment %} About the category, below the articles: text on the left, the
+           FAQ on the right in the same accordion as the /faq/ page. {% endcomment %}
+        {% if size_landing and size_landing.intro and products.number == 1 %}
+        <section class="catalog_about" aria-label="Про розмір">
+          <div class="catalog_about__text">
+            <h2 class="catalog_about__title">Корисно знати</h2>
+            <p class="catalog_intro">{{ size_landing.intro }}</p>
+          </div>
+        </section>
+        {% endif %}
+        {% if categorie and products.number == 1 %}{% if categorie.intro or categorie.body or categorie.faq %}
+        <section class="catalog_about{% if categorie.faq %} catalog_about--with-faq{% endif %}" aria-label="Про категорію">
+          <div class="catalog_about__text">
+            <h2 class="catalog_about__title">Корисно знати</h2>
+            {% if categorie.intro %}<p class="catalog_intro">{{ categorie.intro }}</p>{% endif %}
+            {% if categorie.body %}<div class="catalog_about__body">{{ categorie.body|safe }}</div>{% endif %}
+          </div>
+          {% if categorie.faq %}
+          <div class="catalog_about__faq">
+            <h2 class="catalog_about__title">Часті питання</h2>
+            <div class="faq__items accordion_container">
+              {% for item in categorie.faq %}{% if item.q and item.a %}
+              <div class="faq__question accordion accordion_content__block">
+                <h3 class="faq__question-title accordion__title accordion_content_item">{{ item.q }}</h3>
+                <p class="faq__question-answer-text accordion_content">{{ item.a }}</p>
+              </div>
+              {% endif %}{% endfor %}
+            </div>
+          </div>
+          {% endif %}
+        </section>
+        {% endif %}{% endif %}
     </div>
 </section>
 {% endblock content %}{% block scripts %}
