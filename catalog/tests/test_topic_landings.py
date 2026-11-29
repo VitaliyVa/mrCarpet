@@ -102,3 +102,38 @@ class OfficeChairSwapTests(TestCase):
         bed.refresh_from_db()
         self.assertEqual(chair.published_at, datetime(2026, 12, 15, 8, 0, tzinfo=timezone.utc))
         self.assertEqual(bed.published_at, datetime(2027, 1, 12, 8, 0, tzinfo=timezone.utc))
+
+
+@override_settings(SEO_INDEXING_ENABLED=True, SITE_URL="https://mrcarpet24.com")
+class RunnerLandingTests(TestCase):
+    PATH = "/catalog/dorizhky-v-korydor/"
+
+    def test_runner_size_rule(self):
+        for slug in ("100x300", "120x250", "67x140", "80x200"):
+            self.assertTrue(tl.is_runner_size(slug), slug)
+        for slug in ("100x200", "200x400", "150x300", "50x100", "160x230", None):
+            self.assertFalse(tl.is_runner_size(slug), slug)
+
+    @classmethod
+    def setUpTestData(cls):
+        long_ = Size.objects.create(title="1.2x3.0")
+        regular = Size.objects.create(title="1.0х2.0")
+        cls.runners = []
+        for i in range(2):
+            p = Product.objects.create(title=f"Доріжка {i}", slug=f"runner-{i}")
+            ProductAttribute.objects.create(product=p, size=regular, price=900, quantity=3)
+            ProductAttribute.objects.create(product=p, size=long_, price=2300 + i, quantity=3)
+            cls.runners.append(p)
+        rug = Product.objects.create(title="Звичайний килим", slug="regular-rug")
+        ProductAttribute.objects.create(product=rug, size=regular, price=1100, quantity=3)
+
+    def test_page_with_two_runners(self):
+        html = self.client.get(self.PATH).content.decode()
+        self.assertIn("Доріжка 0", html)
+        self.assertNotIn("Звичайний килим", html)
+        self.assertIn("Зараз це 2 моделі, ціни від 2300 грн. Розміри: 120x300 см.", html)
+        self.assertIn("FAQPage", html)
+
+    def test_one_runner_is_404(self):
+        ProductAttribute.objects.filter(product=self.runners[0], size__title="1.2x3.0").update(quantity=0)
+        self.assertEqual(self.client.get(self.PATH).status_code, 404)

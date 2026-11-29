@@ -32,6 +32,8 @@ class Topic:
     body: str  # simple HTML, house style
     faq: tuple  # ((question, answer), ...)
     guide_words: tuple  # article title words for «Корисні статті»
+    select: str = "flat"  # how products are picked: "flat" (pile spec) or "runner" (sizes)
+    min_products: int = MIN_PRODUCTS
 
 
 TOPICS: dict[str, Topic] = {
@@ -72,16 +74,91 @@ TOPICS: dict[str, Topic] = {
         ),
         guide_words=("безворс", "ворс"),
     ),
+    # Few runners in stock (2-4 on 29.11.2026), the owner chose a page anyway:
+    # «доріжка в коридор» is 1-10k searches a month. Facts from the article
+    # «Килим у коридор і передпокій» (its FAQ answers verbatim).
+    "dorizhky-v-korydor": Topic(
+        slug="dorizhky-v-korydor",
+        h1="Доріжки в коридор",
+        title_lead="Доріжки в коридор купити: безворсові на гумовій основі",
+        intro_lead="Тут зібрані всі доріжки, які зараз є в наявності.",
+        body=(
+            "<p>Доріжка лежить посередині коридору, а з боків лишається смужка підлоги. Просте "
+            "правило: від ширини коридору відніміть 20-40 см.</p>"
+            "<p>Для коридору найкраще безворсова доріжка з поліпропілену на гумовій основі. Пісок "
+            "не забивається, мокре взуття їй не страшне, а гума тримає доріжку на плитці й "
+            "ламінаті.</p>"
+            "<p>Доріжки в нас продаються готовими розмірами, а не нарізкою з рулону. Як вибрати "
+            "ширину і довжину, розповіли в статті "
+            '<a href="/blog/article/kilim-u-koridor-i-peredpokii-dorizhka-shirina/">Килим у коридор '
+            "і передпокій</a>.</p>"
+        ),
+        faq=(
+            (
+                "Яка доріжка краща в коридор, ворсова чи безворсова?",
+                "Для коридору безворсова. Вона не тримає пісок і сіль, легко миється і не "
+                "заважає дверям. Ворсовий килим краще залишити для кімнат.",
+            ),
+            (
+                "Чи не зіпсує гумова основа ламінат?",
+                "Якщо підлога суха, ні. Головне не тримати доріжку постійно на мокрому. Раз на "
+                "тиждень піднімайте її і протирайте підлогу насухо.",
+            ),
+            (
+                "Що робити, якщо коридор довший за 3 метри?",
+                "Покладіть дві однакові доріжки одна за одною з невеликим проміжком. Або доріжку "
+                "в глибині і окремий килимок біля вхідних дверей.",
+            ),
+            (
+                "Скільки коштує доставка доріжки?",
+                "Відправляємо Новою поштою по всій Україні. Від 1499 грн доставка безкоштовна. "
+                "Якщо розмір не підійде, доріжку можна повернути протягом 14 днів.",
+            ),
+        ),
+        guide_words=("коридор", "доріжк", "передпок"),
+        select="runner",
+        min_products=2,
+    ),
 }
+
+
+def is_runner_size(slug: str | None) -> bool:
+    """«100x300» is a runner: at most 120 cm wide, at least 140 cm long and
+    more than twice as long as wide (100x200 is an ordinary rug, not one)."""
+    if not slug:
+        return False
+    short, long_ = (int(v) for v in slug.split("x"))
+    return short <= 120 and long_ >= 140 and long_ > 2 * short
 
 
 def topic_url(slug: str) -> str:
     return reverse("topic_landing", kwargs={"slug": slug})
 
 
+def runner_size_ids() -> list[int]:
+    return [
+        pk for slug, ids in sl._size_ids_by_slug().items() if is_runner_size(slug) for pk in ids
+    ]
+
+
+def topic_attrs(topic: Topic, product_ids):
+    """Buyable sizes to show on the cards: only the runner sizes for runners."""
+    attrs = sl._buyable_attrs().filter(product_id__in=product_ids)
+    if topic.select == "runner":
+        attrs = attrs.filter(size_id__in=runner_size_ids())
+    return attrs
+
+
 def _topic_product_ids(topic: Topic) -> set[int]:
-    """In-stock products of the theme. Only «безворсовий» exists for now."""
+    """In-stock products of the theme."""
     from catalog.models import ProductSpecification, Specification
+
+    if topic.select == "runner":
+        return set(
+            sl._buyable_attrs()
+            .filter(size_id__in=runner_size_ids())
+            .values_list("product_id", flat=True)
+        )
 
     spec_ids = [
         pk
@@ -124,9 +201,9 @@ def get_topic_landing(slug: str) -> TopicLanding | None:
     if topic is None:
         return None
     product_ids = _topic_product_ids(topic)
-    if len(product_ids) < MIN_PRODUCTS:
+    if len(product_ids) < topic.min_products:
         return None
-    attrs = sl._buyable_attrs().filter(product_id__in=product_ids)
+    attrs = topic_attrs(topic, product_ids)
     return TopicLanding(
         topic=topic,
         product_ids=product_ids,
@@ -154,7 +231,11 @@ def topic_meta_description(landing: TopicLanding) -> str:
     text = (
         f"{landing.topic.h1} в наявності: {landing.count} {sl._models_word(landing.count)}"
         + (f", ціни від {landing.price_from} грн." if landing.price_from else ".")
-        + " Легко чистяться, не заважають дверям і роботу-пилососу."
+        + (
+            " Безворсові на гумовій основі, не їздять по плитці."
+            if landing.topic.select == "runner"
+            else " Легко чистяться, не заважають дверям і роботу-пилососу."
+        )
     )
     threshold = sl._free_shipping_threshold()
     text += (
@@ -169,6 +250,14 @@ def topic_intro(landing: TopicLanding) -> str:
         f"Зараз це {landing.count} {sl._models_word(landing.count)}"
         + (f", ціни від {landing.price_from} грн." if landing.price_from else "."),
     ]
+    if landing.topic.select == "runner":
+        slugs = sorted(
+            {sl.size_title_slug(t) for t in topic_attrs(landing.topic, landing.product_ids).values_list("size__title", flat=True)}
+            - {None},
+            key=lambda s: tuple(int(v) for v in s.split("x")),
+        )
+        if slugs:
+            parts.append(f"Розміри: {sl._join(slugs)} см.")
     if landing.bases:
         parts.append(f"Основа: {sl._join([sl._lower_word(b) for b in landing.bases])}.")
     if landing.materials:

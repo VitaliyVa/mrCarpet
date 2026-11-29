@@ -211,6 +211,16 @@ def catalog(request):
     return render(request, "catalog.html", {"products": products})
 
 
+class _AttrsOf:
+    """Adapter for _pin_card_sizes, which calls landing.attrs()."""
+
+    def __init__(self, attrs):
+        self._attrs = attrs
+
+    def attrs(self):
+        return self._attrs
+
+
 def _topic_links(exclude: str = "") -> list[dict]:
     """Links to the theme landings that exist now (catalog/topic_landings.py),
     for the filter sidebar. Never raises: decoration on working pages."""
@@ -470,6 +480,9 @@ def topic_landing(request, slug):
     available_filters = get_available_filters(base_products, request.GET)
     products_count = products.count()
     products = _paginate(request, products)
+    if landing.topic.select == "runner":
+        # Cards open on the runner size, not on a small mat of the same model.
+        _pin_card_sizes(products, _AttrsOf(tl.topic_attrs(landing.topic, landing.product_ids)))
 
     topic = landing.topic
     return render(
