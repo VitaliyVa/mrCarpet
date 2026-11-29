@@ -114,3 +114,46 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+// Soft animated dots on both sides of the centred page titles (catalog, cart,
+// checkout): the owner picked this from six variants on 2026-11-29.
+// Desktop only: on phones the titles are left-aligned in a narrow bar.
+@media (min-width: 829px) {
+  .catalog_inside__head .catalog_inside__title,
+  .basket__title h1 {
+    position: relative;
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 80px;
+      height: 36px;
+      background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 36'><circle cx='76' cy='18' r='2.6' fill='%23a46c46' opacity='0.9'><animate attributeName='opacity' values='0.9;0.32;0.9' dur='3.2s' begin='0.0s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='18;16.4;18' dur='4.2s' begin='0.0s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='66' cy='9' r='1.8' fill='%23a46c46' opacity='0.7'><animate attributeName='opacity' values='0.7;0.24;0.7' dur='3.9s' begin='3.0s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='9;10.6;9' dur='5.1s' begin='3.0s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='64' cy='27' r='2.2' fill='%23a46c46' opacity='0.75'><animate attributeName='opacity' values='0.75;0.26;0.75' dur='4.6s' begin='2.8s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='27;25.4;27' dur='6.0s' begin='2.8s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='54' cy='17' r='1.6' fill='%23a46c46' opacity='0.55'><animate attributeName='opacity' values='0.55;0.19;0.55' dur='5.3s' begin='2.6s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='17;18.6;17' dur='6.9s' begin='2.6s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='48' cy='6' r='1.2' fill='%23a46c46' opacity='0.4'><animate attributeName='opacity' values='0.4;0.14;0.4' dur='3.4s' begin='3.2s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='6;4.4;6' dur='4.4s' begin='3.2s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='45' cy='30' r='1.4' fill='%23a46c46' opacity='0.45'><animate attributeName='opacity' values='0.45;0.16;0.45' dur='4.1s' begin='3.7s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='30;31.6;30' dur='5.3s' begin='3.7s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='36' cy='20' r='1.1' fill='%23a46c46' opacity='0.35'><animate attributeName='opacity' values='0.35;0.12;0.35' dur='4.8s' begin='4.2s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='20;18.4;20' dur='6.2s' begin='4.2s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='27' cy='11' r='0.9' fill='%23a46c46' opacity='0.25'><animate attributeName='opacity' values='0.25;0.09;0.25' dur='5.5s' begin='4.7s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='11;12.6;11' dur='7.2s' begin='4.7s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='22' cy='27' r='0.9' fill='%23a46c46' opacity='0.22'><animate attributeName='opacity' values='0.22;0.08;0.22' dur='3.6s' begin='3.6s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='27;25.4;27' dur='4.7s' begin='3.6s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle><circle cx='12' cy='17' r='0.8' fill='%23a46c46' opacity='0.15'><animate attributeName='opacity' values='0.15;0.05;0.15' dur='4.3s' begin='0.5s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/><animate attributeName='cy' values='17;18.6;17' dur='5.6s' begin='0.5s' repeatCount='indefinite' calcMode='spline' keySplines='.45 0 .55 1;.45 0 .55 1'/></circle></svg>") no-repeat center / contain;
+      pointer-events: none;
+    }
+
+    &::before {
+      right: calc(100% + 10px);
+      transform: translateY(-50%);
+    }
+
+    &::after {
+      left: calc(100% + 10px);
+      transform: translateY(-50%) scaleX(-1);
+    }
+  }
+}
+
+// The dots twinkle and drift slowly (SMIL inside the SVG); people who ask
+// their system for less motion get the same dots, still.
+@media (min-width: 829px) and (prefers-reduced-motion: reduce) {
+  .catalog_inside__head .catalog_inside__title,
+  .basket__title h1 {
+    &::before,
+    &::after {
+      background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 36'><circle cx='76' cy='18' r='2.6' fill='%23a46c46' opacity='0.9'/><circle cx='66' cy='9' r='1.8' fill='%23a46c46' opacity='0.7'/><circle cx='64' cy='27' r='2.2' fill='%23a46c46' opacity='0.75'/><circle cx='54' cy='17' r='1.6' fill='%23a46c46' opacity='0.55'/><circle cx='48' cy='6' r='1.2' fill='%23a46c46' opacity='0.4'/><circle cx='45' cy='30' r='1.4' fill='%23a46c46' opacity='0.45'/><circle cx='36' cy='20' r='1.1' fill='%23a46c46' opacity='0.35'/><circle cx='27' cy='11' r='0.9' fill='%23a46c46' opacity='0.25'/><circle cx='22' cy='27' r='0.9' fill='%23a46c46' opacity='0.22'/><circle cx='12' cy='17' r='0.8' fill='%23a46c46' opacity='0.15'/></svg>");
+    }
+  }
+}
