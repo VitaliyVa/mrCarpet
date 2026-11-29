@@ -88,6 +88,15 @@ def run_once(now: datetime | None = None) -> str:
         logger.exception("IndexNow ping failed")
         lines = list(lines or []) + [f"indexnow failed: {exc}"]
     try:
+        from social.services.product_links import sweep_links_comments
+
+        swept = sweep_links_comments()
+        if swept:
+            lines = list(lines or []) + [swept]
+    except Exception as exc:
+        logger.exception("product links comments failed")
+        lines = list(lines or []) + [f"product comments failed: {exc}"]
+    try:
         lines = list(lines or []) + order_jobs(now or datetime.now(KYIV))
     finally:
         close_old_connections()

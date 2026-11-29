@@ -193,6 +193,13 @@ class SocialDelivery(AbstractCreatedUpdated):
     error = models.TextField(blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     finished_at = models.DateTimeField(null=True, blank=True)
+    links_comment_id = models.CharField(
+        "Коментар з посиланнями на килими",
+        max_length=128,
+        blank=True,
+        default="",
+        help_text="ID коментаря сторінки з посиланнями на килими з поста; «-» = нема що додати або не вдалося.",
+    )
 
     class Meta:
         ordering = ("-created",)

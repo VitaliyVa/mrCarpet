@@ -136,6 +136,38 @@ class SocialCardsTests(MediaTestCase):
         img = render_products(4, 4, tiles)
         self.assertEqual(img.size, (1080, 1350))
 
+    def test_product_photo_is_not_cropped(self):
+        """A wide rug photo is fitted whole: its red edges land inside the
+        tile instead of being cut off by a cover crop."""
+        from blog.services.social_cards import ProductTile, render_products
+
+        photo = Image.new("RGB", (1200, 400), (0, 0, 255))
+        for x in range(0, 30):
+            for y in range(400):
+                photo.putpixel((x, y), (255, 0, 0))
+                photo.putpixel((1199 - x, y), (255, 0, 0))
+        img = render_products(2, 4, [ProductTile(title="Доріжка", price_line="900 грн", image=photo)])
+        reds = sum(1 for px in img.getdata() if px[0] > 200 and px[1] < 60 and px[2] < 60)
+        self.assertGreater(reds, 2000)
+
+    def test_products_go_second(self):
+        from blog.services import social_cards
+
+        article = self.make_article()
+        tile = social_cards.ProductTile(title="Килим", price_line="900 грн")
+        spec = social_cards.CardSpec(hook="Гачок", tips=[{"title": "А", "text": "Б"}, {"title": "В", "text": "Г"}])
+        calls = []
+        real = social_cards.render_products
+
+        def spy(index, total, tiles, heading=""):
+            calls.append((index, total, heading))
+            return real(index, total, tiles, heading)
+
+        with mock.patch.object(social_cards, "product_tiles", return_value=[tile]),                 mock.patch.object(social_cards, "render_products", side_effect=spy):
+            slides = social_cards.render_article_slides(article, spec)
+        self.assertEqual(len(slides), 4)
+        self.assertEqual(calls, [(2, 4, social_cards.PRODUCTS_HEADING)])
+
 
 SPEC = {
     "hook": "Гумовий чи ворсовий килимок під двері?",
@@ -418,3 +450,67 @@ class ReleaseDuePostsTests(MediaTestCase):
         admin.action_unschedule(request, SocialPost.objects.filter(pk=post.pk))
         post.refresh_from_db()
         self.assertEqual(post.status, SocialPost.Status.DRAFT)
+
+
+class RefreshSlidesTests(MediaTestCase):
+    def setUp(self):
+        super().setUp()
+        SocialPost.objects.all().delete()
+        from social.services.article_post import article_specs
+
+        article_specs.cache_clear()
+
+    def tearDown(self):
+        from social.services.article_post import article_specs
+
+        article_specs.cache_clear()
+        super().tearDown()
+
+    def test_rerenders_from_spec_and_keeps_captions(self):
+        from social.services import article_post
+
+        self.make_article(slug="kylymok")
+        post = article_post.schedule_article_post("kylymok", SPEC, "2026-12-01 18:00")
+        post.caption_fb = "Ручний підпис"
+        post.save(update_fields=["caption_fb"])
+        post.images.all().update(sort_order=99)
+        spec = dict(SPEC, tips=SPEC["tips"][:1])
+        with mock.patch.object(article_post, "article_specs", return_value={"kylymok": spec}):
+            self.assertTrue(article_post.refresh_article_slides(post))
+        post.refresh_from_db()
+        self.assertEqual(post.caption_fb, "Ручний підпис")
+        self.assertEqual(post.images.count(), 2)  # cover + one tip, no products
+        self.assertFalse(post.images.filter(sort_order=99).exists())
+
+    def test_no_spec_or_failure_keeps_old_slides(self):
+        from social.services import article_post
+
+        self.make_article(slug="kylymok")
+        post = article_post.schedule_article_post("kylymok", SPEC, "2026-12-01 18:00")
+        with mock.patch.object(article_post, "article_specs", return_value={}):
+            self.assertFalse(article_post.refresh_article_slides(post))
+        with mock.patch.object(article_post, "article_specs", return_value={"kylymok": SPEC}), \
+                mock.patch.object(article_post, "render_spec_slides", side_effect=RuntimeError("x")):
+            self.assertFalse(article_post.refresh_article_slides(post))
+        self.assertEqual(post.images.count(), 3)
+
+    def test_release_refreshes_before_publish(self):
+        from social.services import article_post
+        from social.services.scheduled import release_due_posts
+
+        post = SocialPost.objects.create(
+            media_kind=SocialPost.MediaKind.PHOTOS,
+            article=self.make_article(),
+            scheduled_at=timezone.now() - timedelta(minutes=1),
+            status=SocialPost.Status.SCHEDULED,
+        )
+        order = []
+        with mock.patch.object(article_post, "refresh_article_slides", side_effect=lambda p: order.append("refresh")), \
+                mock.patch("social.services.publish.publish_post", side_effect=lambda pk: order.append("publish") or SocialPost.objects.get(pk=pk)):
+            release_due_posts()
+        self.assertEqual(order, ["refresh", "publish"])
+
+    def test_real_specs_load(self):
+        from social.services.article_post import article_specs
+
+        self.assertGreater(len(article_specs()), 50)

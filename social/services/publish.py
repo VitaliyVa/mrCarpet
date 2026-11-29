@@ -232,6 +232,10 @@ def _publish_one(
             external_id=result.get("external_id", ""),
             external_url=result.get("external_url", ""),
         )
+        if is_photos and post.article_id:
+            from social.services.product_links import add_links_comment
+
+            add_links_comment(delivery)  # never raises
         return
 
     if platform == SocialDelivery.Platform.TIKTOK:

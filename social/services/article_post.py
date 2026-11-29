@@ -22,8 +22,11 @@ after the social/blog schema migrations it depends on.
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -42,6 +45,25 @@ LOCKED_STATUSES = ("queued", "publishing", "published", "partial")
 
 class SpecError(ValueError):
     pass
+
+
+SPECS_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+@lru_cache(maxsize=1)
+def article_specs() -> dict[str, dict]:
+    """article slug → carousel spec, from every social/data/article_post_specs_*.json."""
+    out: dict[str, dict] = {}
+    for path in sorted(SPECS_DIR.glob("article_post_specs_*.json")):
+        try:
+            specs = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # pragma: no cover - defensive
+            logger.exception("bad spec file %s", path)
+            continue
+        for slug, spec in (specs or {}).items():
+            if isinstance(spec, dict):
+                out[slug] = spec
+    return out
 
 
 def parse_at(value) -> datetime:
@@ -160,3 +182,37 @@ def schedule_article_post(article_slug: str, spec_dict: dict, at_datetime):
             img.image.name = name
             img.save()
     return post
+
+
+def refresh_article_slides(post) -> bool:
+    """Re-render a carousel from its spec right before it goes out, so it
+    carries today's prices and the current slide layout. Captions are left
+    alone. Returns False (old slides kept) when there is no spec or rendering
+    fails; never raises."""
+    from blog.services.social_cards import save_slides_to_storage, storage_dir
+    from social.models import SocialPost, SocialPostImage
+
+    if not post.article_id or post.media_kind != SocialPost.MediaKind.PHOTOS:
+        return False
+    article = post.article
+    raw = article_specs().get(article.slug)
+    if not raw:
+        return False
+    try:
+        spec = normalize_spec(raw)
+        slides = render_spec_slides(article, spec)
+        if not slides:
+            return False
+        at = post.scheduled_at or timezone.now()
+        folder = storage_dir(article, at.astimezone(KYIV).strftime("%Y%m%d-%H%M"))
+        names = save_slides_to_storage(slides, folder)
+        with transaction.atomic():
+            post.images.all().delete()
+            for order, name in enumerate(names):
+                img = SocialPostImage(post=post, sort_order=order)
+                img.image.name = name
+                img.save()
+        return True
+    except Exception:
+        logger.exception("slide refresh failed for post %s, old slides kept", post.pk)
+        return False

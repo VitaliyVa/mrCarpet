@@ -77,6 +77,9 @@ def release_due_posts(now=None, *, limit: int = MAX_PER_TICK) -> list[str]:
             continue
         released += 1
         try:
+            from social.services.article_post import refresh_article_slides
+
+            refresh_article_slides(post)  # never raises; old slides kept on failure
             result = publish_post(post.pk)
             lines.append(f"post #{post.pk}: {result.status}")
         except Exception as exc:

@@ -40,6 +40,7 @@ MARK = "mr.Carpet"
 CTA = "Більше порад і ці килими: посилання в профілі"
 MAX_TIPS = 4
 MAX_PRODUCTS = 3
+PRODUCTS_HEADING = "Килими до цих порад"
 
 _FONT_FILES = {
     "bold": ("static/utils/fonts/FuturaPT-Bold.ttf", "project/fonts/Inter-Bold.ttf"),
@@ -349,12 +350,18 @@ def render_products(index: int, total: int, tiles: list[ProductTile], heading: s
     top = head_bottom + max(50, (band_top - head_bottom - group_h) // 2)
     for i, tile in enumerate(tiles):
         x = 60 + i * (col_w + gap)
-        draw.rounded_rectangle([x, top, x + col_w, top + photo_h], radius=22, fill=SAND_DARK)
+        # The whole rug, never cropped: a round or oval rug cut by the tile
+        # edge looks like a different product. Shop photos sit on white, so
+        # the tile is white and the photo is fitted inside with a margin.
+        draw.rounded_rectangle(
+            [x, top, x + col_w, top + photo_h],
+            radius=22,
+            fill=WHITE if tile.image is not None else SAND_DARK,
+        )
         if tile.image is not None:
-            photo = cover_crop(tile.image, (col_w, photo_h))
-            mask = Image.new("L", (col_w, photo_h), 0)
-            ImageDraw.Draw(mask).rounded_rectangle([0, 0, col_w, photo_h], radius=22, fill=255)
-            canvas.paste(photo, (x, top), mask)
+            pad = 14
+            photo = ImageOps.contain(tile.image, (col_w - 2 * pad, photo_h - 2 * pad), method=Image.LANCZOS)
+            canvas.paste(photo, (x + (col_w - photo.width) // 2, top + (photo_h - photo.height) // 2))
         name_top = top + photo_h + 22
         name = fit_text(tile.title, "medium", col_w, 2 * 38, max_size=32, min_size=24, leading=1.15, max_lines=2)
         draw_text(draw, name, x, name_top, INK)
@@ -424,11 +431,14 @@ def render_article_slides(article, spec: CardSpec) -> list[Image.Image]:
     tiles = product_tiles(spec.products or article_product_slugs(article))
     total = 1 + len(tips) + (1 if tiles else 0)
 
+    # Rugs go right after the cover: few people swipe to the last slide, and
+    # a Facebook multi-photo post shows slides 2-4 in the feed grid itself.
     slides = [render_cover(spec.hook or article.title or "", open_image(article.image), total)]
-    for i, tip in enumerate(tips, start=1):
-        slides.append(render_tip(i + 1, total, i, tip.get("title") or "", tip.get("text") or ""))
     if tiles:
-        slides.append(render_products(total, total, tiles))
+        slides.append(render_products(2, total, tiles, heading=PRODUCTS_HEADING))
+    first_tip = len(slides) + 1
+    for i, tip in enumerate(tips, start=1):
+        slides.append(render_tip(first_tip + i - 1, total, i, tip.get("title") or "", tip.get("text") or ""))
     return slides
 
 
