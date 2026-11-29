@@ -755,12 +755,6 @@
                 Контактна інформація інтернет магазину
               </h3>
 
-              <p class="contacts-modal__description color_gold">
-                Зв'яжіться з нами для уточнення всіх питань, що Вас цікавлять.
-              </p>
-              <p class="contacts-modal__all-link">
-                <a href="{% url 'contacts' %}" class="color_black_sub" style="text-decoration: underline">Усі контакти і години роботи</a>
-              </p>
             </div>
 
             <style>
@@ -789,9 +783,14 @@
               .contacts-modal .contact-line a:hover {
                 color: #a46c46;
               }
-              .contacts-modal .contact-line--phone a {
-                font-size: 15px;
-                font-weight: 400;
+              .contacts-write-link {
+                padding: 0;
+                border: 0;
+                background: none;
+                font: inherit;
+                text-decoration: underline;
+                text-underline-offset: 3px;
+                cursor: pointer;
               }
               .contacts-modal .contacts-modal__socials {
                 margin-top: 8px;
@@ -800,13 +799,6 @@
               }
             </style>
             <div class="contacts-modal__info-details">
-              <div class="contact-line contact-line--phone">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                </svg>
-                <a href="tel:+380963988875">+380 96 398 88 75</a>
-              </div>
-
               <div class="contact-line">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="2" y="4" width="20" height="16" rx="2"/>
@@ -886,6 +878,13 @@
               <p class="contacts-modal__feedback-form-info-text">
                 Натискаючи кнопку “Залишити заявку” Ви погоджуєтеся на обробку
                 персональних даних
+              </p>
+              {# Below the form: the panel is for writing; the phone is only on /contacts/. #}
+              <p class="contacts-modal__description color_gold" style="margin-top: 16px">
+                Зв'яжіться з нами для уточнення всіх питань, що Вас цікавлять.
+              </p>
+              <p class="contacts-modal__all-link">
+                <a href="{% url 'contacts' %}" class="color_black_sub" style="text-decoration: underline">Усі контакти і години роботи</a>
               </p>
             </div>
           </form>

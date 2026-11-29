@@ -267,7 +267,10 @@ class PdpBuyBoxTests(TestCase):
         self.assertIn("Доставка Новою Поштою по всій Україні, 1-5 днів", trust)
         self.assertIn("Оплата при отриманні", trust)
         self.assertIn("Повернення протягом 14 днів", trust)
-        self.assertIn('href="tel:+380963988875"', trust)
+        # Questions go in writing: the contacts panel, with the rug named in the comment.
+        self.assertIn('data-href="contacts-modal"', trust)
+        self.assertIn(f"Питання про товар: {self.product.title}", trust)
+        self.assertNotIn("Дзвоніть", trust)
         self.assertIn(f'href="{reverse("refund")}"', trust)
         # chips keep the stored label (JS / AR read it), the line shows cm
         self.assertRegex(html, r'class="size-label[^"]*"\s*>\s*2\.0х3\.0\s*<')

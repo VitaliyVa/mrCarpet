@@ -614,8 +614,9 @@
               <a href="{% url 'refund' %}">Повернення протягом {{ shop_terms.return_days_text }}</a>
             </li>
             <li>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-              <span>Питання? Дзвоніть <a href="tel:+380963988875">+380 96 398 88 75</a></span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              {# The shop answers in writing: the contact panel on the right, not a phone call. #}
+              <span>Питання? <button type="button" class="product__trust-link modal_open" data-href="contacts-modal" data-product-note="Питання про товар: {{ product.title }} {{ site_url }}{{ product.get_absolute_url }}">Напишіть нам</button></span>
             </li>
           </ul>
           <style>
@@ -624,8 +625,33 @@
             .product__trust svg { flex: none; margin-top: 1px; color: #a46c46; }
             .product__trust a { color: inherit; text-decoration: none; }
             .product__trust a:hover { color: #a46c46; text-decoration: underline; }
+            .product__trust-link { padding: 0; border: 0; background: none; font: inherit; color: #a46c46; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+            .product__trust-link:hover { color: #8d5a39; }
             @media (max-width: 500px) { .product__trust { font-size: 14px; } }
           </style>
+          <script>
+            // «Напишіть нам» from a product page: the comment already names the
+            // rug, so the manager knows what the question is about.
+            document.addEventListener("click", function (e) {
+              var btn = e.target.closest && e.target.closest(".product__trust-link[data-product-note]");
+              if (!btn) return;
+              var field = document.querySelector(".contacts-modal textarea[name='text']");
+              if (!field) return;
+              var note = btn.getAttribute("data-product-note");
+              if (!field.value.trim() || field.dataset.productNote === field.value.trim()) {
+                field.value = note + "
+";
+                field.dataset.productNote = note;
+              } else if (field.value.indexOf(note) === -1) {
+                field.value = note + "
+" + field.value;
+              }
+              setTimeout(function () {
+                field.focus();
+                field.setSelectionRange(field.value.length, field.value.length);
+              }, 350);
+            });
+          </script>
           {% endif %}
         </div>
 
