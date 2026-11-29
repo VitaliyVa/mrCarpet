@@ -639,6 +639,8 @@
               if (!field) return;
               var note = btn.getAttribute("data-product-note");
               var NL = String.fromCharCode(10);
+              // One line is too short to read the note: show the whole of it.
+              field.style.minHeight = "120px";
               if (!field.value.trim() || field.dataset.productNote === field.value.trim()) {
                 field.value = note + NL;
                 field.dataset.productNote = note;
