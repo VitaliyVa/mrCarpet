@@ -1,7 +1,8 @@
 # mrCarpet: правила проєкту
 
 Django 4.2 магазин килимів, https://mrcarpet24.com. Деплой: push у `main` → GitHub Actions → `migrate` на сервері.
-Довідники (локально, `docs/` у .gitignore): `docs/seo.md`, `docs/marketing-plan.md`.
+Довідники (локально, `docs/` у .gitignore): `docs/seo.md` (SEO, ШІ-пошук, Bing, доступи), `docs/marketing-plan.md`
+(стан реклами й аналітики), `docs/assistant.md` (чат-бот), `docs/frontend.md` (білд, каталог), `docs/orders.md`.
 
 ## Тексти для покупців
 - Тільки українською. Просто і тепло, «як домогосподарка пише для домогосподарки».
@@ -43,5 +44,8 @@ Django 4.2 магазин килимів, https://mrcarpet24.com. Деплой: 
   - Коли буде статистика: розбивати групу товарів за custom_label (ціна, розмір, форма) і знижувати ставки на збиткові.
 - Merchant Center 5860587323: відхилені товари, проблеми фіду, якість магазину, підказки щодо атрибутів.
 - GA4: воронка (view_item → add_to_cart → begin_checkout → purchase), js_error, швидкість; звірити покупки з замовленнями в адмінці.
+  `facebook / video` (2 с взаємодії), `google / cpc` з нулем взаємодії і `(не вказано)` (серверні події) не рахувати як людей.
+- Search Console (vistet1428, ресурс URL-prefix https://mrcarpet24.com/, у Chrome u/0): кліки/покази, які статті ростуть, звіт індексації.
+- Bing Webmaster Tools (vistet1428): індексація, IndexNow, звіт AI Performance (цитування в Copilot).
 - Блог і соцмережі: чи вийшли заплановані статті і каруселі (адмінка SocialPost, статус), скільки статей у черзі
   (тримати запас мінімум на 2 тижні наперед).
