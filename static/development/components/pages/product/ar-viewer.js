@@ -947,11 +947,9 @@ function tutShouldRun() {
   return Number(tutStore(TUT_COUNT_KEY) || 0) < TUT_MAX_SHOWS;
 }
 
-const TUT_HAND_SVG =
-  '<svg viewBox="0 0 24 24" width="46" height="46" aria-hidden="true">' +
-  '<path d="M18 11V6a2 2 0 0 0-4 0v1M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8" fill="#fff" stroke="#3b332d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-  '<path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" fill="#fff" stroke="#3b332d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-  "</svg>";
+// «Backhand index pointing up», Microsoft Fluent Emoji (MIT), light skin tone.
+const TUT_HAND_IMG =
+  '<img class="product-ar-tut__hand" src="/static/utils/assets/hand-pointer.webp" width="44" height="48" alt="" aria-hidden="true">';
 
 function stopArTutorial() {
   if (tutRun) tutRun.abort();
@@ -971,13 +969,13 @@ function runArTutorial() {
 
   const hand = document.createElement("div");
   hand.className = "product-ar-tut";
-  hand.innerHTML = `<span class="product-ar-tut__ring"></span>${TUT_HAND_SVG}<span class="product-ar-tut__label"></span>`;
+  hand.innerHTML = `<span class="product-ar-tut__ring"></span>${TUT_HAND_IMG}<span class="product-ar-tut__label"></span>`;
   document.body.appendChild(hand);
   const label = hand.querySelector(".product-ar-tut__label");
 
-  // The fingertip of the icon sits near (19, 4) of the 46 px box.
+  // The fingertip of the picture sits near (16, 3) of the 44x48 box.
   const place = (x, y) => {
-    hand.style.transform = `translate(${x - 19}px, ${y - 4}px)`;
+    hand.style.transform = `translate(${x - 16}px, ${y - 3}px)`;
   };
   const sleep = (ms) =>
     new Promise((resolve) => {
