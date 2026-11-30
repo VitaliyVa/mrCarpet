@@ -27,6 +27,11 @@ urlpatterns = [
     re_path(r'^(?P<key>[a-f0-9]{32})\.txt$', views.indexnow_key_file, name='indexnow_key'),
     path('feeds/google-merchant.xml', views.google_merchant_feed, name='google_merchant_feed'),
     path('feeds/rozetka.xml', views.rozetka_feed, name='rozetka_feed'),
+    re_path(
+        r'^feeds/rozetka-img/(?P<kind>[pg])(?P<pk>\d+)\.(?P<ext>webp|jpe?g|png|gif)$',
+        views.rozetka_image,
+        name='rozetka_image',
+    ),
     path(
         'google67459f697e641b7f.html',
         views.google_site_verification_file,

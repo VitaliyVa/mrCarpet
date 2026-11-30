@@ -245,6 +245,129 @@ class RozetkaFeedTests(TestCase):
         self.assertEqual(len(root.findall("shop/offers/offer")), 2)
 
 
+@override_settings(SITE_URL="https://mrcarpet24.com")
+class RozetkaPicturesTests(TestCase):
+    """Rozetka hid 41 offers on 29.11.2026 over photos: Cyrillic file names
+    («спец символи в посиланні») and a gallery close-up as the main photo
+    («обрізаний товар на першому фото», «поміняти місцями 1 та 2 фото»)."""
+
+    def setUp(self):
+        from project import prom_feed
+
+        prom_feed._IMAGE_SIZES.clear()
+        self.product = Product.objects.create(
+            title="Килим овальний La Rosa GK503", slug="la-rosa-gk503",
+            image="products/product-1784215217934.webp",
+        )
+
+    def _pictures(self):
+        from project.prom_feed import rozetka_pictures
+
+        return rozetka_pictures(self.product)
+
+    def test_card_goes_first_even_when_gallery_is_bigger(self):
+        from unittest import mock
+
+        ProductImage.objects.create(
+            product=self.product, image="products/additional/closeup.webp", sort_order=1,
+        )
+        sizes = {"products/product-1784215217934.webp": (500, 866),
+                 "products/additional/closeup.webp": (960, 1280)}
+        with mock.patch("project.prom_feed._image_size", lambda f: sizes.get(f.name, (0, 0))):
+            pictures = self._pictures()
+        self.assertEqual(pictures, [
+            "https://mrcarpet24.com/media/products/product-1784215217934.webp",
+            "https://mrcarpet24.com/media/products/additional/closeup.webp",
+        ])
+
+    def test_small_card_is_dropped_and_gallery_leads(self):
+        from unittest import mock
+
+        ProductImage.objects.create(
+            product=self.product, image="products/additional/IMG_5375_1_1.webp", sort_order=1,
+        )
+        sizes = {"products/product-1784215217934.webp": (333, 499),
+                 "products/additional/IMG_5375_1_1.webp": (888, 1331)}
+        with mock.patch("project.prom_feed._image_size", lambda f: sizes.get(f.name, (0, 0))):
+            pictures = self._pictures()
+        self.assertEqual(
+            pictures, ["https://mrcarpet24.com/media/products/additional/IMG_5375_1_1.webp"],
+        )
+
+    def test_cyrillic_names_get_ascii_alias(self):
+        self.product.image = "products/Основа_2nJaWev.webp"
+        self.product.save(update_fields=["image"])
+        gallery = ProductImage.objects.create(
+            product=self.product, image="products/additional/фото (1).JPG", sort_order=1,
+        )
+        pictures = self._pictures()
+        self.assertEqual(pictures, [
+            f"https://mrcarpet24.com/feeds/rozetka-img/p{self.product.pk}.webp",
+            f"https://mrcarpet24.com/feeds/rozetka-img/g{gallery.pk}.jpg",
+        ])
+        for pic in pictures:
+            self.assertTrue(pic.isascii())
+            self.assertNotIn("%", pic)
+
+    def test_ai_gallery_images_never_go_out(self):
+        ProductImage.objects.create(
+            product=self.product, image="products/additional/ai.webp", is_ai=True, sort_order=1,
+        )
+        self.assertEqual(
+            self._pictures(), ["https://mrcarpet24.com/media/products/product-1784215217934.webp"],
+        )
+
+
+class RozetkaImageAliasViewTests(TestCase):
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=self.media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def _write(self, name: str, data: bytes) -> None:
+        import os
+
+        path = os.path.join(self.media, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+
+    def test_serves_card_and_gallery_files(self):
+        self._write("products/Основа_x.webp", b"RIFFcard")
+        self._write("products/additional/фото.jpg", b"\xff\xd8gallery")
+        product = Product.objects.create(title="Килим", slug="k", image="products/Основа_x.webp")
+        img = ProductImage.objects.create(product=product, image="products/additional/фото.jpg")
+
+        resp = self.client.get(f"/feeds/rozetka-img/p{product.pk}.webp", secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "image/webp")
+        self.assertEqual(b"".join(resp.streaming_content), b"RIFFcard")
+
+        resp = self.client.get(f"/feeds/rozetka-img/g{img.pk}.jpg", secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "image/jpeg")
+        self.assertEqual(b"".join(resp.streaming_content), b"\xff\xd8gallery")
+
+    def test_404_for_unknown_missing_and_ai(self):
+        product = Product.objects.create(title="Килим", slug="k", image="products/немає.webp")
+        self._write("products/additional/ai.webp", b"RIFFai")
+        ai = ProductImage.objects.create(
+            product=product, image="products/additional/ai.webp", is_ai=True,
+        )
+        for url in (
+            "/feeds/rozetka-img/p999999.webp",
+            f"/feeds/rozetka-img/p{product.pk}.webp",  # file is missing
+            f"/feeds/rozetka-img/g{ai.pk}.webp",
+            f"/feeds/rozetka-img/x{product.pk}.webp",
+        ):
+            self.assertEqual(self.client.get(url, secure=True).status_code, 404, url)
+
+
 class RozetkaEmptyShopTests(TestCase):
     def test_route_with_no_products(self):
         resp = self.client.get("/feeds/rozetka.xml", secure=True)

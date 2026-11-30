@@ -215,6 +215,39 @@ def rozetka_feed(request):
     return HttpResponse(build_rozetka_feed(), content_type="application/xml; charset=utf-8")
 
 
+_ROZETKA_IMAGE_TYPES = {
+    "webp": "image/webp", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+    "png": "image/png", "gif": "image/gif",
+}
+
+
+def rozetka_image(request, kind, pk, ext):
+    """ASCII alias for product photos whose file name has Cyrillic or other
+    characters Rozetka cannot fetch (project.prom_feed.rozetka_image_alias_url).
+    kind "p" = Product.image, "g" = ProductImage.image (AI images excluded)."""
+    from django.http import FileResponse
+
+    from catalog.models import ProductImage
+
+    if kind == "p":
+        # admin_objects: the default manager hides products without sizes
+        product = Product.admin_objects.filter(pk=pk).only("image").first()
+        field = product.image if product else None
+    else:
+        img = ProductImage.objects.filter(pk=pk, is_ai=False).only("image").first()
+        field = img.image if img else None
+    if not field or not field.name or field.name.endswith("default.png"):
+        raise Http404
+    try:
+        handle = field.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404
+    response = FileResponse(handle, content_type=_ROZETKA_IMAGE_TYPES.get(ext, "image/jpeg"))
+    response["Cache-Control"] = "public, max-age=86400"
+    response["X-Robots-Tag"] = "noindex"
+    return response
+
+
 def robots_txt(request):
     """
     robots.txt gated by SEO_INDEXING_ENABLED (default False = full Disallow).

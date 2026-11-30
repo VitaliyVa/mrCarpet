@@ -39,7 +39,6 @@ from django.utils.html import strip_tags
 
 from project.merchant_feed import (
     COUNTRY_CATEGORIES,
-    _image_urls as _merchant_image_urls,
     feed_products,
     feed_title,
     format_size,
@@ -310,16 +309,84 @@ def rozetka_picture_url(url: str) -> str:
     return quote(url, safe=_PICTURE_SAFE)
 
 
+# Rozetka rejects picture URLs with Cyrillic even when percent-encoded
+# («URL-адреса не повинна містити кирилиці та пробілів», moderator:
+# «спец символи в посиланні», 30.11.2026). Files whose storage name has
+# anything but these characters go out under an ASCII alias, see
+# `rozetka_image_alias_url` and views.rozetka_image.
+_ASCII_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+ROZETKA_IMAGE_EXTS = ("webp", "jpg", "jpeg", "png", "gif")
+# Rozetka photo rules (sellerhelp p216): at least 400x400 px, and the first
+# picture is the main one: the whole product, «не обрізаний по краях».
+ROZETKA_MIN_IMAGE_SIDE = 400
+_IMAGE_SIZES: dict[str, tuple[int, int]] = {}
+
+
+def _image_size(field) -> tuple[int, int]:
+    """(width, height) of a stored image, (0, 0) when unknown; cached per name."""
+    name = getattr(field, "name", "") or ""
+    if not name:
+        return (0, 0)
+    if name not in _IMAGE_SIZES:
+        try:
+            _IMAGE_SIZES[name] = (int(field.width or 0), int(field.height or 0))
+        except Exception:  # missing or unreadable file: size unknown
+            _IMAGE_SIZES[name] = (0, 0)
+    return _IMAGE_SIZES[name]
+
+
+def _too_small(field) -> bool:
+    w, h = _image_size(field)
+    return bool(w and h) and min(w, h) < ROZETKA_MIN_IMAGE_SIDE
+
+
+def rozetka_image_alias_url(kind: str, pk: int, name: str) -> str:
+    """ASCII URL that serves the same file: kind "p" = Product.image,
+    "g" = ProductImage.image."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in ROZETKA_IMAGE_EXTS:
+        ext = "jpg"
+    return absolute_site_url(f"/feeds/rozetka-img/{kind}{pk}.{ext}")
+
+
+def _rozetka_image_url(kind: str, pk: int, field) -> str:
+    name = field.name or ""
+    if _ASCII_NAME_RE.match(name):
+        return rozetka_picture_url(absolute_site_url(field.url))
+    return rozetka_image_alias_url(kind, pk, name)
+
+
+def rozetka_image_fields(product) -> list[tuple[str, int, object]]:
+    """(kind, pk, field) in Rozetka order.
+
+    Unlike Google (merchant_feed._image_urls puts the first large gallery
+    photo ahead of the 500px card), the catalog card goes first: it shows
+    the whole rug, while gallery photos are often close-ups or the back
+    side, and Rozetka moderators hid such offers («обрізаний товар на
+    першому фото», «поміняти місцями 1 та 2 фото»). Images under 400 px
+    are left out (Rozetka minimum); AI interior images never go out."""
+    card = product.image
+    if not card or card.name.endswith("default.png") or _too_small(card):
+        card = None
+    gallery = [
+        ("g", img.pk, img.image)
+        for img in sorted(product.images.all(), key=lambda i: (i.sort_order, i.pk))
+        if img.image and not getattr(img, "is_ai", False) and not _too_small(img.image)
+    ]
+    return ([("p", product.pk, card)] if card is not None else []) + gallery
+
+
 def rozetka_pictures(product) -> list[str]:
     urls: list[str] = []
-    for url in _merchant_image_urls(product):
-        encoded = rozetka_picture_url(url)
+    for kind, pk, field in rozetka_image_fields(product):
+        url = _rozetka_image_url(kind, pk, field)
         if (
-            encoded.startswith("https://")
-            and len(encoded) <= ROZETKA_MAX_PICTURE_URL
-            and encoded not in urls
+            url.startswith("https://")
+            and url.isascii()
+            and len(url) <= ROZETKA_MAX_PICTURE_URL
+            and url not in urls
         ):
-            urls.append(encoded)
+            urls.append(url)
     return urls[:ROZETKA_MAX_PICTURES]
 
 
