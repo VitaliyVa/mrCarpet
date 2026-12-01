@@ -152,6 +152,7 @@ class OrderAdmin(admin.ModelAdmin):
         "review_links",
         "source",
         "rozetka_order_id",
+        "rozetka_smart",
     )
     list_select_related = ("promocode",)
 
@@ -245,7 +246,7 @@ class OrderAdmin(admin.ModelAdmin):
     ROZETKA_FIELDSET = (
         "Rozetka",
         {
-            "fields": ("source", "rozetka_order_id", "rozetka_cancel_reason"),
+            "fields": ("source", "rozetka_order_id", "rozetka_smart", "rozetka_cancel_reason"),
             "description": (
                 "Статус сам передається на Rozetka: «Оплачено, комплектується» → "
                 "«Комплектується», «Відправлено» → «Передано в службу доставки» з ТТН, "

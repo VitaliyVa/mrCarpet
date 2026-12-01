@@ -276,6 +276,20 @@ def rozetka_paid(data: dict) -> bool:
     return str(status.get("name") or "").lower() in _PAID_STATUSES
 
 
+# payment_type_name words of cash on delivery: a fallback when the order came
+# without payment_type (it is expand-only, see rozetka_api.ORDER_EXPAND).
+_CASH_WORDS = ("під час отримання", "при отриманні", "при получении", "наложен", "післяплат")
+
+
+def _payment_kind(data: dict) -> str:
+    kind = data.get("payment_type")
+    if not kind:
+        payment = data.get("payment")
+        if isinstance(payment, dict):
+            kind = payment.get("payment_type")
+    return str(kind or "").lower()
+
+
 def order_payment_type(data: dict) -> str:
     """cash -> on delivery; paid to the seller directly -> prepay (manager must
     check the money); online through Rozetka (card, Apple/Google Pay, parts)
@@ -283,10 +297,10 @@ def order_payment_type(data: dict) -> str:
     (Rozetka sends these orders before the payment)."""
     from order.models import Order
 
-    kind = str(data.get("payment_type") or "").lower()
-    if kind == "cash":
-        return Order.PAYMENT_CASH
+    kind = _payment_kind(data)
     name = _payment_name(data).lower()
+    if kind == "cash" or (not kind and any(word in name for word in _CASH_WORDS)):
+        return Order.PAYMENT_CASH
     if kind == "no_cash" or any(word in name for word in _PREPAY_WORDS):
         return Order.PAYMENT_PREPAY
     return Order.PAYMENT_ROZETKA if rozetka_paid(data) else Order.PAYMENT_ROZETKA_UNPAID
@@ -316,6 +330,105 @@ def mark_paid_if_needed(data: dict):
         order.message = order.message[:MESSAGE_MAX]
         order.save(update_fields=["payment_type", "message", "updated"])
     return order
+
+
+def rozetka_smart(data: dict) -> bool | None:
+    """order.is_smart from Rozetka; None when the order came without it."""
+    value = data.get("is_smart")
+    if isinstance(value, bool):
+        return value
+    if value in (0, 1, "0", "1"):
+        return bool(int(value))
+    return None
+
+
+def smart_fee(total) -> int:
+    """What we pay Rozetka for one Smart order (sellerhelp p828)."""
+    total = float(total or 0)
+    if total < 400:
+        return 12
+    if total < 700:
+        return 18
+    return 30
+
+
+def smart_note(smart: bool | None, total) -> str:
+    if smart is True:
+        return (
+            f"Smart: так, доставка для покупця безкоштовна, "
+            f"ми доплачуємо Rozetka {smart_fee(total)} грн"
+        )
+    if smart is False:
+        return "Smart: ні, доставку оплачує покупець"
+    return ""
+
+
+def refresh_existing(data: dict):
+    """An already imported order: fill what an older import missed.
+
+    * payment: orders imported without payment_type looked like an unpaid
+      online order («не відправляти»); when Rozetka says cash on delivery or a
+      payment to the seller, put the real one back (only from that state, so a
+      manager's own choice is never overwritten);
+    * Smart: set once when still unknown.
+    Returns (order, payment_fixed) when something changed, else None.
+    """
+    from order.models import Order
+
+    smart = rozetka_smart(data)
+    real = order_payment_type(data)
+    with transaction.atomic():
+        order = (
+            Order.objects.select_for_update()
+            .filter(rozetka_order_id=int(data["id"]))
+            .first()
+        )
+        if order is None:
+            return None
+        fields = []
+        notes = []
+        payment_fixed = False
+        if (
+            order.payment_type == Order.PAYMENT_ROZETKA_UNPAID
+            and real in (Order.PAYMENT_CASH, Order.PAYMENT_PREPAY)
+        ):
+            order.payment_type = real
+            payment_fixed = True
+            fields.append("payment_type")
+            notes.append(f"Оплата виправлена: {order.get_payment_type_display()}")
+        if smart is not None and order.rozetka_smart is None:
+            order.rozetka_smart = smart
+            fields.append("rozetka_smart")
+            note = smart_note(smart, order.total_price)
+            if note and note not in (order.message or ""):
+                notes.append(note)
+        if not fields:
+            return None
+        if notes:
+            order.message = "\n".join(p for p in [order.message] + notes if p)[:MESSAGE_MAX]
+            fields.append("message")
+        order.save(update_fields=fields + ["updated"])
+    return order, payment_fixed
+
+
+def _notify_payment_fixed(order) -> None:
+    try:
+        from project import telegram_utils
+
+        if not telegram_utils._should_notify("order"):
+            return
+        number = order.order_number or order.rozetka_order_id
+        lines = [
+            f"ROZETKA ✏️ Замовлення №{number}: оплата {order.get_payment_type_display().lower()}, "
+            "можна відправляти (раніше помилково стояло «ще не оплачено»)",
+        ]
+        note = smart_note(order.rozetka_smart, order.total_price)
+        if note:
+            lines.append(note)
+        lines.append(telegram_utils.order_admin_absolute_url(order))
+        telegram_utils.send_telegram_message_async("\n".join(lines))
+    except Exception:
+        logger.exception("rozetka: telegram payment-fix notify failed for order %s", order.pk)
 
 
 def _notify_paid(order) -> None:
@@ -361,6 +474,7 @@ def create_order(data: dict):
 
     payment_type = order_payment_type(data)
     payment_name = _payment_name(data)
+    smart = rozetka_smart(data)
 
     purchases = list(data.get("purchases") or [])
     matched, notes = _merge_lines(purchases)
@@ -368,6 +482,9 @@ def create_order(data: dict):
     note_lines = [f"Rozetka №{rozetka_id}"]
     if payment_name:
         note_lines.append(f"Оплата: {payment_name}")
+    total = _order_total(data, purchases)
+    if smart is not None:
+        note_lines.append(smart_note(smart, total))
     comment = str(data.get("comment") or "").strip()
     if comment:
         note_lines.append(f"Коментар покупця: {comment}")
@@ -389,8 +506,9 @@ def create_order(data: dict):
                 phone=phone[:512] or None,
                 city=city[:255],
                 address=address or None,
-                total_price=_order_total(data, purchases),
+                total_price=total,
                 payment_type=payment_type,
+                rozetka_smart=smart,
                 message=None,
             )
             cart = Cart.objects.create(user=None, ordered=True, order=order)
@@ -597,11 +715,15 @@ def import_new_orders(client: RozetkaClient | None = None, *, lookback_days: int
                     _handle_failed(data, summary)
                     continue
                 if Order.objects.filter(rozetka_order_id=int(data["id"])).exists():
+                    refreshed = refresh_existing(data)
+                    if refreshed is not None and refreshed[1]:
+                        summary["fixed"] = summary.get("fixed", 0) + 1
+                        _notify_payment_fixed(refreshed[0])
                     paid = mark_paid_if_needed(data)
                     if paid is not None:
                         summary["paid"] = summary.get("paid", 0) + 1
                         _notify_paid(paid)
-                    else:
+                    elif refreshed is None:
                         summary["skipped"] += 1
                     continue
                 if "purchases" not in data:

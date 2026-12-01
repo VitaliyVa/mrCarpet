@@ -335,6 +335,72 @@ class ImportTests(RozetkaTestBase):
                 "payment_type_name": {"uk": "Оплата на рахунок продавця"}}
         self.assertEqual(order_payment_type(data), Order.PAYMENT_PREPAY)
 
+    def test_cash_order_without_payment_type_is_not_unpaid(self):
+        """01.12.2026: payment_type is expand-only; the name alone must give cash."""
+        from project.rozetka_orders import order_payment_type
+
+        data = {"payment_type_name": "Оплата під час отримання товару", "is_payed": False}
+        self.assertEqual(order_payment_type(data), Order.PAYMENT_CASH)
+        data = {"payment": {"payment_type": "cash"}}
+        self.assertEqual(order_payment_type(data), Order.PAYMENT_CASH)
+
+    def test_order_expand_asks_for_payment_type_and_smart(self):
+        from project.rozetka_api import ORDER_EXPAND
+
+        parts = ORDER_EXPAND.split(",")
+        self.assertIn("payment_type", parts)
+        self.assertIn("is_smart", parts)
+
+    def test_smart_order_is_marked_with_our_fee(self):
+        self.fake(self.order_payload(quantity=1, price="375.00", is_smart=True))
+        import_new_orders()
+        order = Order.objects.get()
+        self.assertIs(order.rozetka_smart, True)
+        self.assertIn("Smart: так", order.message)
+        self.assertIn("12 грн", order.message)
+        text = self.tg_send.call_args[0][0]
+        self.assertIn("Smart: так", text)
+        self.assertIn("третя особа", text)
+
+    def test_not_smart_order(self):
+        self.fake(self.order_payload(is_smart=False))
+        import_new_orders()
+        order = Order.objects.get()
+        self.assertIs(order.rozetka_smart, False)
+        self.assertIn("Smart: ні", order.message)
+
+    def test_smart_fee_steps(self):
+        from project.rozetka_orders import smart_fee
+
+        self.assertEqual([smart_fee(v) for v in (375, 399, 400, 699, 700, 3000)],
+                         [12, 12, 18, 18, 30, 30])
+
+    def test_wrongly_unpaid_cash_order_is_fixed_on_next_poll(self):
+        bad = self.order_payload(payment_type_name="Оплата під час отримання товару")
+        del bad["payment_type"]
+        create_order(bad)
+        order = Order.objects.get()
+        Order.objects.filter(pk=order.pk).update(payment_type=Order.PAYMENT_ROZETKA_UNPAID)
+        self.fake(self.order_payload(
+            payment_type_name="Оплата під час отримання товару", is_smart=False,
+        ))
+        summary = import_new_orders()
+        order.refresh_from_db()
+        self.assertEqual(summary.get("fixed"), 1)
+        self.assertEqual(order.payment_type, Order.PAYMENT_CASH)
+        self.assertIs(order.rozetka_smart, False)
+        self.assertIn("Оплата виправлена", order.message)
+        self.assertIn("можна відправляти", self.tg_send.call_args[0][0])
+        again = import_new_orders()
+        self.assertIsNone(again.get("fixed"))
+        self.assertEqual(again["skipped"], 1)
+
+    def test_real_unpaid_online_order_is_not_touched_by_refresh(self):
+        self.fake(self.order_payload(payment_type="card", is_payed=False, is_smart=False))
+        import_new_orders()
+        import_new_orders()
+        self.assertEqual(Order.objects.get().payment_type, Order.PAYMENT_ROZETKA_UNPAID)
+
     def test_second_poll_does_not_duplicate_or_renotify(self):
         self.fake(self.order_payload())
         import_new_orders()

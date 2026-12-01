@@ -31,8 +31,11 @@ BASE_URL = "https://api-seller.rozetka.com.ua"
 TIMEOUT_SECONDS = 20
 
 # GET /orders/search ?expand=... : everything the importer needs in one call.
+# payment_type and is_smart are expand-only: without them the order has no
+# such keys (a cash order then looked like an unpaid online one, 01.12.2026).
 ORDER_EXPAND = (
-    "user,delivery,purchases,payment_type_name,delivery_service,is_payed,status_payment"
+    "user,delivery,purchases,payment_type,payment_type_name,delivery_service,"
+    "is_payed,status_payment,is_smart"
 )
 
 # OrderStatus.status_group: 1 in progress, 2 successful, 3 failed (cancelled).

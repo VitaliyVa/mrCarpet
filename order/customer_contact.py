@@ -171,6 +171,11 @@ def order_checks(order, items=None) -> list[str]:
 
         if order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
             lines.append("⚠️ Rozetka: ще не оплачено, не відправляти")
+        if getattr(order, "rozetka_smart", None) is True:
+            lines.append(
+                "ℹ️ Smart: одне місце, сторона до 120 см, до 30 кг. "
+                "Платник доставки в ТТН: третя особа (Rozetka). Більша посилка = доставку платимо ми"
+            )
         if not order.phone:
             lines.append("⚠️ Немає телефону")
         elif not is_mobile(order.phone):

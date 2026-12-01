@@ -78,6 +78,16 @@ class Order(AbstractCreatedUpdated):
         editable=False,
         help_text="Захист від дубля при імпорті: одне замовлення Rozetka = один запис.",
     )
+    rozetka_smart = models.BooleanField(
+        verbose_name="Rozetka Smart",
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "Так: у покупця підписка Smart, доставка для нього безкоштовна, "
+            "ми доплачуємо Rozetka 12/18/30 грн. Порожньо: не Rozetka або ще невідомо."
+        ),
+    )
     name = models.CharField(
         verbose_name="Ім'я",
         max_length=512,
