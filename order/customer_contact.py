@@ -300,6 +300,14 @@ def greeting_word(now=None) -> str:
     return "Вітаю"
 
 
+def farewell(now=None) -> str:
+    """«Гарного дня» / «Гарного вечора» to match greeting_word()."""
+    word = greeting_word(now)
+    if word == "Добрий вечір" or word == "Вітаю":
+        return "Гарного вечора"
+    return "Гарного дня"
+
+
 def greeting(name: str = "", now=None) -> str:
     """«Добрий вечір, Анна!» / «Доброго ранку!»."""
     name = (name or "").strip()
@@ -435,7 +443,7 @@ def call_script(order, items=None, checks=None) -> str:
             )
     lines += [
         "",
-        "6. «Дякуємо за замовлення! Гарного дня.»",
+        f"6. «Дякуємо за замовлення! {farewell()}.»",
         "",
         "Не відповідає: надішліть текст кнопкою «✉️ Текст для месенджера».",
         "Передумав: змініть статус на «Скасовано» в адмінці.",

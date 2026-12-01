@@ -347,6 +347,10 @@ class GreetingTests(TestCase):
         self.assertEqual(greeting("Анна", utc(15)), "Добрий вечір, Анна!")  # 17:00
         self.assertEqual(greeting("", utc(20)), "Вітаю!")  # 22:00
         self.assertEqual(greeting("Анна", utc(1)), "Вітаю, Анна!")  # 03:00
+        from order.customer_contact import farewell
+
+        self.assertEqual(farewell(utc(9)), "Гарного дня")
+        self.assertEqual(farewell(utc(16)), "Гарного вечора")
 
     def test_rozetka_shipped_texts_use_cabinet_name(self):
         from order.models import Order
