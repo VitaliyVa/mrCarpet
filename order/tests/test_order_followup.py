@@ -132,7 +132,7 @@ class BotStatusTests(_Fixture, TestCase):
         self.assertEqual((order.status, order.ttn), (Order.STATUS_SHIPPED, "20450012345678"))
         texts = " ".join(c.args[0] for c in send.call_args_list)
         self.assertIn("«Нове» → «Відправлено»", texts)
-        self.assertIn("<pre>Добрий день, Тетяна!", texts)  # no email: Viber text
+        self.assertRegex(texts, r"<pre>(Доброго ранку|Добрий день|Добрий вечір|Вітаю), Тетяна!")  # no email: Viber text
         bad = dict(msg, text="12345")
         send.reset_mock()
         self.assertTrue(bot_status.handle_ttn_reply(bad))

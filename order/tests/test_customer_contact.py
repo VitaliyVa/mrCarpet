@@ -87,7 +87,7 @@ class OrderChecksTests(_Fixture, TestCase):
 class TextsTests(_Fixture, TestCase):
     def test_customer_message(self):
         text = customer_message(self._order())
-        self.assertIn("Добрий день, Тетяна!", text)
+        self.assertRegex(text, r"(Доброго ранку|Добрий день|Добрий вечір|Вітаю), Тетяна! 👋")
         self.assertIn("Fantasy Grey 12500.16 O, 100x200 см, 1 шт.", text)
         self.assertIn("💰 1400 грн, оплата при отриманні", text)
         self.assertIn("🚚 Нова Пошта: Львів, Відділення №104: вул. Карла Мікльоша, 19", text)
@@ -121,7 +121,7 @@ class CallbackTests(_Fixture, TestCase):
         order = self._order()
         self.assertTrue(handle_order_callback(self._cq(order_keyboard(order)["inline_keyboard"][0][0]["callback_data"])))
         text = send.call_args.args[0]
-        self.assertIn("<pre>Добрий день, Тетяна!", text)
+        self.assertRegex(text, r"<pre>(Доброго ранку|Добрий день|Добрий вечір|Вітаю), Тетяна!")
         buttons = send.call_args.kwargs["reply_markup"]["inline_keyboard"][0]
         self.assertEqual([b["text"] for b in buttons], ["Viber", "Telegram", "WhatsApp"])
         self.assertEqual(buttons[2]["url"], "https://wa.me/380732095912")
@@ -296,3 +296,65 @@ class OrderPhotoTests(_Fixture, TestCase):
         self.assertEqual(post.call_args.kwargs["data"]["caption"], "Килим")
         self.assertTrue(send_order_photos([("products/rug.webp", "A"), ("products/rug.webp", "B")]))
         self.assertTrue(post.call_args.args[0].endswith("/sendMediaGroup"))
+
+
+class RozetkaTextsTests(_Fixture, TestCase):
+    def _rz(self, **extra):
+        extra.setdefault("rozetka_order_id", 913980433)
+        return self._order(source=Order.SOURCE_ROZETKA, **extra)
+
+    def test_chat_button_only_for_rozetka(self):
+        from order.customer_contact import messenger_buttons
+
+        rows = messenger_buttons(self._rz())["inline_keyboard"]
+        self.assertEqual([b["text"] for b in rows[0]], ["Viber", "Telegram", "WhatsApp"])
+        self.assertEqual(rows[1][0]["text"], "💬 Чат у Rozetka")
+        self.assertEqual(rows[1][0]["url"], "https://seller.rozetka.com.ua/main/orders/all/913980433")
+        site = messenger_buttons(self._order(order_number=1))["inline_keyboard"]
+        self.assertEqual(len(site), 1)
+        no_phone = messenger_buttons(self._rz(phone="", order_number=2, rozetka_order_id=5))
+        self.assertEqual(no_phone["inline_keyboard"][0][0]["text"], "💬 Чат у Rozetka")
+
+    def test_rozetka_texts_use_cabinet_shop_name(self):
+        order = self._rz()
+        text = customer_message(order)
+        self.assertIn("«Ворсинка» на Rozetka", text)
+        self.assertNotIn("mr.Carpet", text)
+        self.assertIn("у вашому замовленні на Rozetka", text)
+        script = call_script(order)
+        self.assertIn("«Ворсинка» на Rozetka", script)
+        self.assertIn("на Rozetka.»", script)
+        self.assertIn("mr.Carpet", customer_message(self._order(order_number=3)))
+
+    def test_smart_delivery_is_free_in_texts(self):
+        order = self._rz(rozetka_smart=True)
+        self.assertIn("безкоштовна (Rozetka Smart)", customer_message(order))
+        self.assertIn("Доставка для вас безкоштовна", call_script(order))
+        self.assertIn("за тарифом Нової Пошти", customer_message(self._rz(order_number=4, rozetka_order_id=6, rozetka_smart=False)))
+
+
+class GreetingTests(TestCase):
+    def test_by_kyiv_time(self):
+        from datetime import datetime, timezone as tz
+
+        from order.customer_contact import greeting
+
+        def utc(h, m=0):  # December: Kyiv = UTC+2
+            return datetime(2026, 12, 1, h, m, tzinfo=tz.utc)
+
+        self.assertEqual(greeting("Анна", utc(4, 30)), "Доброго ранку, Анна!")  # 06:30
+        self.assertEqual(greeting("Анна", utc(9)), "Добрий день, Анна!")  # 11:00
+        self.assertEqual(greeting("Анна", utc(15)), "Добрий вечір, Анна!")  # 17:00
+        self.assertEqual(greeting("", utc(20)), "Вітаю!")  # 22:00
+        self.assertEqual(greeting("Анна", utc(1)), "Вітаю, Анна!")  # 03:00
+
+    def test_rozetka_shipped_texts_use_cabinet_name(self):
+        from order.models import Order
+        from order.shipping import pickup_reminder_text, shipped_messenger_text
+
+        order = Order(source=Order.SOURCE_ROZETKA, rozetka_order_id=1, name="Анна",
+                      order_number=1, ttn="20450000000000")
+        self.assertIn("«Ворсинка»", shipped_messenger_text(order))
+        self.assertIn("Це «Ворсинка».", pickup_reminder_text(order))
+        site = Order(name="Анна", order_number=2, ttn="20450000000000")
+        self.assertIn("mr.Carpet", shipped_messenger_text(site))

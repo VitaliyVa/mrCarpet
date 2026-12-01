@@ -153,16 +153,28 @@ def enqueue_shipped_email(order_pk: int) -> None:
     )
 
 
+def shop_name(order) -> str:
+    from order.customer_contact import ROZETKA_SHOP_NAME, _is_rozetka
+
+    return f"«{ROZETKA_SHOP_NAME}»" if _is_rozetka(order) else "mr.Carpet"
+
+
+def greeting(name: str) -> str:
+    from order.customer_contact import greeting as _greeting
+
+    return _greeting(name)
+
+
 def shipped_messenger_text(order) -> str:
     name = (order.name or "").strip()
     ttn = (order.ttn or "").strip()
     lines = [
-        f"Добрий день, {name}!" if name else "Добрий день!",
+        greeting(name),
         f"Ваш килим уже в дорозі 🚚 Замовлення №{order.order_number or order.pk}.",
         f"Номер накладної Нової Пошти: {ttn}",
         f"Відстежити: {tracking_url(ttn)}",
         "Коли посилка прибуде у відділення, Нова Пошта вас повідомить.",
-        "Дякуємо, що обрали mr.Carpet!",
+        f"Дякуємо, що обрали {shop_name(order)}!",
     ]
     return "\n".join(lines)
 
@@ -172,8 +184,8 @@ def pickup_reminder_text(order) -> str:
     delivery = _delivery(order)
     return "\n".join(
         [
-            f"Добрий день, {name}!" if name else "Добрий день!",
-            "Це mr.Carpet. Ваш килим уже чекає у відділенні Нової Пошти"
+            greeting(name),
+            f"Це {shop_name(order)}. Ваш килим уже чекає у відділенні Нової Пошти"
             + (f": {delivery}." if delivery else "."),
             f"Номер накладної: {(order.ttn or '').strip()}",
             "Заберіть, будь ласка, коли буде зручно, бо посилка зберігається недовго.",

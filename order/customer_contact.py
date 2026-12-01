@@ -284,10 +284,54 @@ def _payment_text(order) -> str:
     return total
 
 
+def greeting_word(now=None) -> str:
+    """By Kyiv time (settings.TIME_ZONE is UTC): ранок 5-11, день 11-17,
+    вечір 17-22, else a neutral «Вітаю» (a «Доброї ночі» reads like goodbye)."""
+    from zoneinfo import ZoneInfo
+
+    now = now or timezone.now()
+    hour = timezone.localtime(now, ZoneInfo("Europe/Kyiv")).hour
+    if 5 <= hour < 11:
+        return "Доброго ранку"
+    if 11 <= hour < 17:
+        return "Добрий день"
+    if 17 <= hour < 22:
+        return "Добрий вечір"
+    return "Вітаю"
+
+
+def greeting(name: str = "", now=None) -> str:
+    """«Добрий вечір, Анна!» / «Доброго ранку!»."""
+    name = (name or "").strip()
+    word = greeting_word(now)
+    return f"{word}, {name}!" if name else f"{word}!"
+
+
+# Buyers on Rozetka see our shop under its cabinet name, not mr.Carpet.
+ROZETKA_SHOP_NAME = "Ворсинка"
+ROZETKA_ORDER_URL = "https://seller.rozetka.com.ua/main/orders/all/{id}"
+
+
+def _is_rozetka(order) -> bool:
+    return getattr(order, "source", "") == "rozetka" and bool(getattr(order, "rozetka_order_id", None))
+
+
+def _shop_intro(order) -> str:
+    if _is_rozetka(order):
+        return f"Це магазин килимів «{ROZETKA_SHOP_NAME}» на Rozetka."
+    return "Це магазин килимів mr.Carpet."
+
+
+def _free_delivery(order) -> bool:
+    return bool(order.free_shipping) or getattr(order, "rozetka_smart", None) is True
+
+
 def _shipping_lines(order) -> list[str]:
     """«📦 ...» and, for site orders under the threshold, «🎁 ...»."""
     from order.models import Order
 
+    if getattr(order, "rozetka_smart", None) is True:
+        return ["📦 Доставка для вас безкоштовна (Rozetka Smart)"]
     if order.free_shipping:
         return ["📦 Доставка для вас безкоштовна"]
     lines = ["📦 Доставка за тарифом Нової Пошти, оплата на пошті"]
@@ -313,8 +357,8 @@ def customer_message(order, items=None) -> str:
     items = order_items(order) if items is None else items
     name = (order.name or "").strip()
     lines = [
-        (f"Добрий день, {name}! 👋" if name else "Добрий день! 👋"),
-        f"Це магазин килимів mr.Carpet. Ми отримали ваше замовлення №{order.order_number or order.pk} ✅",
+        f"{greeting(name)} 👋",
+        f"{_shop_intro(order)} Ми отримали ваше замовлення №{order.order_number or order.pk} ✅",
         "",
     ]
     lines += [f"🛍 {_item_label(i)}" for i in items] or ["🛍 (див. замовлення)"]
@@ -326,7 +370,8 @@ def customer_message(order, items=None) -> str:
     lines += [
         "",
         "Підтвердіть, будь ласка, що все вірно 🙏",
-        "Після відправки надішлемо номер накладної. Дякуємо!",
+        ("Номер накладної з'явиться у вашому замовленні на Rozetka. Дякуємо!"
+         if _is_rozetka(order) else "Після відправки надішлемо номер накладної. Дякуємо!"),
     ]
     return "\n".join(lines)
 
@@ -355,7 +400,7 @@ def call_script(order, items=None, checks=None) -> str:
     lines = [
         f"📞 {name or 'Покупець'}, {order.phone or 'телефон не вказано'}",
         "",
-        f"1. «Добрий день{', ' + name if name else ''}! Це магазин килимів mr.Carpet. "
+        f"1. «{greeting(name)} {_shop_intro(order)} "
         "Ви оформили у нас замовлення. Зручно говорити хвилинку?»",
         f"2. «Ви замовили: {goods}. Все вірно?»",
     ]
@@ -365,7 +410,7 @@ def call_script(order, items=None, checks=None) -> str:
         pay = f"3. «Сума {total}. Бачимо, що оплата на Розетці ще не пройшла. Підкажіть, будь ласка, коли зможете оплатити?"
     else:
         pay = f"3. «Сума {total}, оплату вже отримали, дякуємо."
-    pay += (" Доставка для вас безкоштовна.»" if order.free_shipping
+    pay += (" Доставка для вас безкоштовна.»" if _free_delivery(order)
             else " Доставку Нова Пошта рахує окремо, за своїм тарифом.»")
     lines.append(pay)
     delivery = _delivery_text(order)
@@ -375,7 +420,9 @@ def call_script(order, items=None, checks=None) -> str:
         else "4. «На яке відділення Нової Пошти відправити?» (адреси немає)"
     )
     lines.append(
-        "5. «Відправимо найближчим часом, номер накладної надішлемо у Viber або SMS.»"
+        "5. «Відправимо найближчим часом, номер накладної з'явиться у вашому замовленні на Rozetka.»"
+        if _is_rozetka(order)
+        else "5. «Відправимо найближчим часом, номер накладної надішлемо у Viber або SMS.»"
     )
     to_ask = [c for c in checks if c.startswith("⚠️") or "безкоштовної" in c]
     if to_ask:
@@ -478,21 +525,31 @@ def order_from_viber_token(token: str):
     return Order.objects.filter(pk=pk).first()
 
 
-def messenger_buttons(order) -> dict | None:
-    digits = normalize_phone(order.phone)
-    if not digits:
+def rozetka_chat_button(order) -> dict | None:
+    """Order page in the seller cabinet: «Написати» there opens the buyer chat."""
+    if not _is_rozetka(order):
         return None
-    base = getattr(django_settings, "SITE_URL", "https://mrcarpet24.com").rstrip("/")
-    viber = f"{base}/api/order-viber/{viber_link_token(order)}/"
     return {
-        "inline_keyboard": [
-            [
-                {"text": "Viber", "url": viber},
-                {"text": "Telegram", "url": f"https://t.me/+{digits}"},
-                {"text": "WhatsApp", "url": f"https://wa.me/{digits}"},
-            ]
-        ]
+        "text": "💬 Чат у Rozetka",
+        "url": ROZETKA_ORDER_URL.format(id=int(order.rozetka_order_id)),
     }
+
+
+def messenger_buttons(order) -> dict | None:
+    rows = []
+    digits = normalize_phone(order.phone)
+    if digits:
+        base = getattr(django_settings, "SITE_URL", "https://mrcarpet24.com").rstrip("/")
+        viber = f"{base}/api/order-viber/{viber_link_token(order)}/"
+        rows.append([
+            {"text": "Viber", "url": viber},
+            {"text": "Telegram", "url": f"https://t.me/+{digits}"},
+            {"text": "WhatsApp", "url": f"https://wa.me/{digits}"},
+        ])
+    chat = rozetka_chat_button(order)
+    if chat:
+        rows.append([chat])
+    return {"inline_keyboard": rows} if rows else None
 
 
 def handle_order_callback(callback: dict) -> bool:
