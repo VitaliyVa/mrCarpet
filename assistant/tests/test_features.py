@@ -135,6 +135,7 @@ class CallbackTests(CatalogMixin, TestCase):
         self.assertIn("робимо на замовлення", custom["text"])
         contacts, _ = run_tool(ctx, "shop_info", {"topic": "contacts"})
         self.assertIn("9:00-18:00", contacts["hours"])
+        self.assertIn("неділя 9:00-14:00", contacts["store_hours"])
 
 
 class CardSizeOrderTests(CatalogMixin, TestCase):
