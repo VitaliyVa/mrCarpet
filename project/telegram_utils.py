@@ -125,12 +125,134 @@ def send_telegram_message(text, fail_silently=True, parse_mode=None, reply_marku
         return False
 
 
-def send_telegram_message_async(text, parse_mode=None, reply_markup=None):
-    """Фонова відправка — HTTP-відповідь клієнту не чекає Telegram."""
+# --- product photos above an order card ----------------------------------
+
+PHOTO_MAX_SIDE = 1280
+PHOTO_MAX_ITEMS = 10  # Telegram album limit
+TELEGRAM_UPLOAD_TIMEOUT_SECONDS = 30
+
+
+def order_photos(order) -> list[tuple[str, str]]:
+    """[(storage name, caption)] of the ordered products, one per product.
+
+    Product.image first, else the first gallery photo; the placeholder
+    (products/default.png) and missing files are skipped.
+    """
+    try:
+        rows = order.cart.cart_products.select_related(
+            "product_attr__product", "product_attr__size"
+        ).order_by("pk")
+    except Exception:
+        return []
+    result = []
+    seen = set()
+    for cp in rows:
+        attr = cp.product_attr
+        product = getattr(attr, "product", None)
+        if product is None or product.pk in seen:
+            continue
+        seen.add(product.pk)
+        name = ""
+        image = getattr(product, "image", None)
+        if image and image.name and not image.name.endswith("default.png"):
+            name = image.name
+        else:
+            extra = product.images.order_by("pk").first() if hasattr(product, "images") else None
+            if extra is not None and extra.image:
+                name = extra.image.name
+        if not name:
+            continue
+        size = getattr(getattr(attr, "size", None), "title", "") or ""
+        caption = f"{product.title}" + (f", {size}" if size else "") + f" × {cp.quantity or 1}"
+        result.append((name, caption[:1024]))
+        if len(result) >= PHOTO_MAX_ITEMS:
+            break
+    return result
+
+
+def _photo_jpeg(name: str) -> bytes | None:
+    """Storage file -> JPEG bytes Telegram accepts as a photo (webp, big png...)."""
+    from io import BytesIO
+
+    from django.core.files.storage import default_storage
+    from PIL import Image
+
+    try:
+        with default_storage.open(name, "rb") as fh:
+            image = Image.open(fh)
+            image.load()
+        if image.mode not in ("RGB", "L"):
+            background = Image.new("RGB", image.size, (255, 255, 255))
+            rgba = image.convert("RGBA")
+            background.paste(rgba, mask=rgba.split()[-1])
+            image = background
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+        image.thumbnail((PHOTO_MAX_SIDE, PHOTO_MAX_SIDE))
+        out = BytesIO()
+        image.save(out, "JPEG", quality=85)
+        return out.getvalue()
+    except Exception:
+        logger.info("telegram: cannot read photo %s", name, exc_info=True)
+        return None
+
+
+def send_order_photos(photos: list[tuple[str, str]]) -> bool:
+    """Send product photos (an album when 2+) to the orders chat. Never raises."""
+    import json
+
+    settings = _get_settings()
+    if not settings or not settings.is_configured or not photos:
+        return False
+    files = {}
+    media = []
+    for index, (name, caption) in enumerate(photos[:PHOTO_MAX_ITEMS]):
+        blob = _photo_jpeg(name)
+        if not blob:
+            continue
+        key = f"photo{index}"
+        files[key] = (f"{key}.jpg", blob, "image/jpeg")
+        media.append({"type": "photo", "media": f"attach://{key}", "caption": caption})
+    if not media:
+        return False
+    token = settings.bot_token.strip()
+    data = {"chat_id": settings.chat_id.strip()}
+    thread_id = (settings.message_thread_id or "").strip()
+    if thread_id:
+        data["message_thread_id"] = thread_id
+    try:
+        if len(media) == 1:
+            key = media[0]["media"].split("//", 1)[1]
+            data["caption"] = media[0]["caption"]
+            url = f"{TELEGRAM_API}/bot{token}/sendPhoto"
+            response = requests.post(url, data=data, files={"photo": files[key]},
+                                     timeout=TELEGRAM_UPLOAD_TIMEOUT_SECONDS)
+        else:
+            data["media"] = json.dumps(media, ensure_ascii=False)
+            url = f"{TELEGRAM_API}/bot{token}/sendMediaGroup"
+            response = requests.post(url, data=data, files=files,
+                                     timeout=TELEGRAM_UPLOAD_TIMEOUT_SECONDS)
+        payload = response.json() if response.content else {}
+        if response.ok and payload.get("ok"):
+            return True
+        logger.warning("Telegram photos failed: %s %s", response.status_code, payload)
+    except Exception:
+        logger.exception("Telegram photos failed")
+    return False
+
+
+def send_telegram_message_async(text, parse_mode=None, reply_markup=None, photos=None):
+    """Фонова відправка — HTTP-відповідь клієнту не чекає Telegram.
+
+    photos: [(storage name, caption)] sent first, so the card with its
+    buttons stays the last message under them.
+    """
 
     def _run():
         close_old_connections()
         try:
+            if photos:
+                send_order_photos(photos)
             ok = send_telegram_message(
                 text, fail_silently=True, parse_mode=parse_mode, reply_markup=reply_markup
             )
@@ -338,7 +460,16 @@ def notify_order(order, event="new"):
         keyboard = order_keyboard(order) if order.pk else None
     except Exception:
         keyboard = None
-    send_telegram_message_async(html_text, parse_mode="HTML", reply_markup=keyboard)
+    extra = {}
+    if event == "new":
+        try:
+            photos = order_photos(order) if order.pk else []
+        except Exception:
+            logger.exception("order photos failed")
+            photos = []
+        if photos:
+            extra["photos"] = photos
+    send_telegram_message_async(html_text, parse_mode="HTML", reply_markup=keyboard, **extra)
     # Plain fact for LLM context (order № survives for later «покажи деталі»)
     _remember_agent_notify(
         f"Нотифікація: замовлення №{order.order_number} "

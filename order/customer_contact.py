@@ -399,16 +399,69 @@ def call_script(order, items=None, checks=None) -> str:
 # ------------------------------------------------------------- telegram ---
 
 
-def order_keyboard(order) -> dict:
-    return {
-        "inline_keyboard": [
-            [
-                {"text": "✉️ Текст для месенджера", "callback_data": f"{CB_MESSAGE}:{order.pk}"},
-                {"text": "📞 Сценарій дзвінка", "callback_data": f"{CB_CALL}:{order.pk}"},
-            ],
-            [{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}],
-        ]
-    }
+CB_ROZETKA_TAKE = "ordrz"
+
+
+def rozetka_take_button(order) -> dict | None:
+    """«✅ Взяти в роботу» for a Rozetka order still waiting; after that a
+    marker that shows it is taken (pressing it again only says so)."""
+    from order.models import Order
+    from project.rozetka_status import already_done, confirm_push
+
+    if getattr(order, "source", "") != Order.SOURCE_ROZETKA or not order.rozetka_order_id:
+        return None
+    callback = f"{CB_ROZETKA_TAKE}:{order.pk}"
+    if already_done(order.message, confirm_push()):
+        return {"text": "🟢 В роботі на Rozetka", "callback_data": callback}
+    if order.status != Order.STATUS_NEW:
+        return None
+    return {"text": "✅ Взяти в роботу (Rozetka)", "callback_data": callback}
+
+
+def order_keyboard(order, *, taken_by: str = "") -> dict:
+    rows = [
+        [
+            {"text": "✉️ Текст для месенджера", "callback_data": f"{CB_MESSAGE}:{order.pk}"},
+            {"text": "📞 Сценарій дзвінка", "callback_data": f"{CB_CALL}:{order.pk}"},
+        ],
+    ]
+    try:
+        take = rozetka_take_button(order)
+    except Exception:
+        logger.exception("rozetka take button failed for order %s", order.pk)
+        take = None
+    if take is not None:
+        if taken_by and take["text"].startswith("🟢"):
+            take = {**take, "text": f"🟢 В роботі: {taken_by}"[:60]}
+        rows.append([take])
+    rows.append([{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}])
+    return {"inline_keyboard": rows}
+
+
+def _who(callback: dict) -> str:
+    user = callback.get("from") or {}
+    return str(user.get("first_name") or user.get("username") or "").strip()[:30]
+
+
+def handle_rozetka_take(callback: dict, order, chat_id: str) -> None:
+    """Push «Опрацьовується менеджером» to Rozetka and mark the card."""
+    from project.rozetka_status import confirm_push, push_status
+    from project.telegram_api import answer_callback_query, api_call
+
+    cq_id = callback.get("id")
+    message = callback.get("message") or {}
+    ok, result = push_status(order.pk, confirm_push())
+    order.refresh_from_db()
+    if not ok:
+        answer_callback_query(cq_id, f"Rozetka не прийняла: {result}"[:190], show_alert=True)
+        return
+    answer_callback_query(cq_id, "На Rozetka: «Опрацьовується менеджером»")
+    if message.get("message_id"):
+        api_call("editMessageReplyMarkup", {
+            "chat_id": chat_id,
+            "message_id": message["message_id"],
+            "reply_markup": order_keyboard(order, taken_by=_who(callback)),
+        })
 
 
 def viber_link_token(order) -> str:
@@ -446,7 +499,7 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
-    if action not in (CB_MESSAGE, CB_CALL):
+    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE):
         from order.bot_status import handle_status_callback
 
         return handle_status_callback(callback)
@@ -466,6 +519,9 @@ def handle_order_callback(callback: dict) -> bool:
         order = Order.objects.filter(pk=int(raw_pk or 0)).first()
         if order is None:
             answer_callback_query(cq_id, "Замовлення не знайдено", show_alert=True)
+            return True
+        if action == CB_ROZETKA_TAKE:
+            handle_rozetka_take(callback, order, chat_id)
             return True
         items = order_items(order)
         if action == CB_MESSAGE:

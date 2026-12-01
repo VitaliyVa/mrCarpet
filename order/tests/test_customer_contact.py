@@ -157,3 +157,142 @@ class FreeShippingHintTests(_Fixture, TestCase):
         free = customer_message(self._order(total_price=2000, free_shipping=True))
         self.assertIn("📦 Доставка для вас безкоштовна", free)
         self.assertNotIn("від 1499", free)
+
+
+class RozetkaTakeTests(_Fixture, TestCase):
+    def setUp(self):
+        TelegramSettings.objects.update_or_create(
+            pk=1, defaults={"bot_token": "t", "chat_id": "-100", "is_enabled": True}
+        )
+
+    def _rz(self, **extra):
+        extra.setdefault("rozetka_order_id", 913980433)
+        return self._order(source=Order.SOURCE_ROZETKA, **extra)
+
+    def _cq(self, data, chat=-100):
+        return {"id": "1", "data": data, "from": {"first_name": "Микола"},
+                "message": {"message_id": 7, "chat": {"id": chat}}}
+
+    @staticmethod
+    def _texts(keyboard):
+        return [b["text"] for row in keyboard["inline_keyboard"] for b in row]
+
+    def test_button_only_for_new_rozetka_orders(self):
+        self.assertNotIn("✅ Взяти в роботу (Rozetka)", self._texts(order_keyboard(self._order())))
+        self.assertIn("✅ Взяти в роботу (Rozetka)", self._texts(order_keyboard(self._rz())))
+        shipped = self._rz(status=Order.STATUS_SHIPPED, order_number=1, rozetka_order_id=2)
+        self.assertNotIn("✅ Взяти в роботу (Rozetka)", self._texts(order_keyboard(shipped)))
+
+    def test_taken_order_shows_marker(self):
+        order = self._rz(message="Rozetka ✓ [26] Опрацьовується менеджером, 01.12 16:30")
+        self.assertIn("🟢 В роботі на Rozetka", self._texts(order_keyboard(order)))
+
+    @patch("project.telegram_api.api_call")
+    @patch("project.telegram_api.answer_callback_query")
+    @patch("project.rozetka_status.push_status")
+    def test_take_pushes_status_and_marks_card(self, push, answer, api):
+        order = self._rz()
+
+        def fake_push(pk, p):
+            Order.objects.filter(pk=pk).update(
+                message="Rozetka ✓ [26] Опрацьовується менеджером, 01.12 16:30")
+            return True, "ok"
+
+        push.side_effect = fake_push
+        self.assertTrue(handle_order_callback(self._cq(f"ordrz:{order.pk}")))
+        self.assertEqual(push.call_args.args[1].status, 26)
+        self.assertIn("Опрацьовується", answer.call_args.args[1])
+        method, payload = api.call_args.args
+        self.assertEqual(method, "editMessageReplyMarkup")
+        self.assertIn("🟢 В роботі: Микола", self._texts(payload["reply_markup"]))
+        self.assertIn("📞 Сценарій дзвінка", self._texts(payload["reply_markup"]))
+
+    @patch("project.telegram_api.api_call")
+    @patch("project.telegram_api.answer_callback_query")
+    @patch("project.rozetka_status.push_status", return_value=(False, "timeout"))
+    def test_take_failure_keeps_button_and_alerts(self, push, answer, api):
+        order = self._rz()
+        self.assertTrue(handle_order_callback(self._cq(f"ordrz:{order.pk}")))
+        self.assertTrue(answer.call_args.kwargs.get("show_alert"))
+        self.assertIn("timeout", answer.call_args.args[1])
+        api.assert_not_called()
+
+    @patch("project.rozetka_status.push_status")
+    def test_foreign_chat_cannot_take(self, push):
+        order = self._rz()
+        with patch("project.telegram_api.answer_callback_query"):
+            self.assertTrue(handle_order_callback(self._cq(f"ordrz:{order.pk}", chat=5)))
+        push.assert_not_called()
+
+
+class OrderPhotoTests(_Fixture, TestCase):
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from PIL import Image
+
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        import os
+
+        os.makedirs(os.path.join(self.media, "products"), exist_ok=True)
+        Image.new("RGBA", (2000, 1000), (200, 10, 10, 128)).save(
+            os.path.join(self.media, "products", "rug.webp"), "WEBP")
+        TelegramSettings.objects.update_or_create(
+            pk=1, defaults={"bot_token": "t", "chat_id": "-100", "is_enabled": True,
+                            "notify_orders": True}
+        )
+
+    def _with_photo(self):
+        order = self._order(title="Килим Flex 19163-80", size="0.5х0.8")
+        product = order.cart.cart_products.first().product_attr.product
+        product.image.name = "products/rug.webp"
+        product.save(update_fields=["image"])
+        return order
+
+    def test_photos_list_skips_placeholder(self):
+        from project.telegram_utils import order_photos
+
+        self.assertEqual(order_photos(self._order()), [])  # default.png
+        photos = order_photos(self._with_photo())
+        self.assertEqual(photos, [("products/rug.webp", "Килим Flex 19163-80, 0.5х0.8 × 1")])
+
+    def test_photo_converted_to_jpeg(self):
+        from project.telegram_utils import _photo_jpeg
+
+        blob = _photo_jpeg("products/rug.webp")
+        self.assertTrue(blob.startswith(b"\xff\xd8"))
+        from io import BytesIO
+
+        from PIL import Image
+
+        self.assertEqual(max(Image.open(BytesIO(blob)).size), 1280)
+        self.assertIsNone(_photo_jpeg("products/missing.jpg"))
+
+    @patch("project.telegram_utils._remember_agent_notify")
+    @patch("project.telegram_utils.send_telegram_message_async")
+    def test_new_order_notify_passes_photos(self, send, _):
+        from project.telegram_utils import notify_order
+
+        order = self._with_photo()
+        notify_order(order, event="new")
+        self.assertEqual(send.call_args.kwargs["photos"][0][0], "products/rug.webp")
+        notify_order(order, event="paid")
+        self.assertNotIn("photos", send.call_args.kwargs)
+
+    @patch("project.telegram_utils.requests.post")
+    def test_single_photo_uses_send_photo(self, post):
+        from project.telegram_utils import send_order_photos
+
+        post.return_value.ok = True
+        post.return_value.content = b"1"
+        post.return_value.json.return_value = {"ok": True}
+        self.assertTrue(send_order_photos([("products/rug.webp", "Килим")]))
+        self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
+        self.assertEqual(post.call_args.kwargs["data"]["caption"], "Килим")
+        self.assertTrue(send_order_photos([("products/rug.webp", "A"), ("products/rug.webp", "B")]))
+        self.assertTrue(post.call_args.args[0].endswith("/sendMediaGroup"))

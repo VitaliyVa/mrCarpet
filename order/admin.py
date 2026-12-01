@@ -292,12 +292,18 @@ class OrderAdmin(admin.ModelAdmin):
 
     @admin.action(description="Надіслати в Telegram ще раз (картка з кнопками)")
     def resend_to_telegram(self, request, queryset):
-        from project.telegram_utils import format_order_message, send_telegram_message
+        from project.telegram_utils import (
+            format_order_message,
+            order_photos,
+            send_order_photos,
+            send_telegram_message,
+        )
 
         from .customer_contact import order_keyboard
 
         sent = 0
         for order in queryset.select_related("promocode")[:20]:
+            send_order_photos(order_photos(order))
             ok = send_telegram_message(
                 format_order_message(order, event="new"),
                 parse_mode="HTML",
