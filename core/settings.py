@@ -63,9 +63,13 @@ GOOGLE_PLACE_ID = config("GOOGLE_PLACE_ID", default="ChIJ2d42s2ItLkcRCs8BdLFSgAE
 # opt-in off without a deploy of code.
 GOOGLE_MERCHANT_ID = config("GOOGLE_MERCHANT_ID", default="5860587323")
 
-# Rozetka feed (/feeds/rozetka.xml): site price * markup. Rozetka commission is
-# ~20%, so 1 / 0.8 = 1.25 keeps the net revenue of the site price.
-ROZETKA_PRICE_MARKUP = config("ROZETKA_PRICE_MARKUP", default="1.25")
+# Rozetka feed (/feeds/rozetka.xml): site price * markup + fixed UAH.
+# Rozetka really takes 21.6% on rugs (20% tariff, cabinet 02.12.2026), so
+# 1 / 0.784 = 1.276 -> 1.28 keeps the site's net revenue. The fixed 45 UAH
+# leaves ~35 UAH after commission: the pickup-point delivery fee (35 UAH per
+# order) or the Smart fee (12/18/30 UAH). Owner's choice, 02.12.2026.
+ROZETKA_PRICE_MARKUP = config("ROZETKA_PRICE_MARKUP", default="1.28")
+ROZETKA_PRICE_FIXED = config("ROZETKA_PRICE_FIXED", default="45")
 
 # Analytics / measurement (Phase 9). Empty = scripts not injected.
 # Example: GA4_MEASUREMENT_ID=G-XXXXXXXXXX

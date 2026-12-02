@@ -69,7 +69,7 @@ class FakeRozetka:
         return [i for c in self.calls if c["path"] == "/items/mass-update" for i in c["json"]["items"]]
 
 
-@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25")
+@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25", ROZETKA_PRICE_FIXED="0")
 class StockSyncTestBase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -321,7 +321,7 @@ class StockPushTests(StockSyncTestBase):
         self.assertEqual(self.item(1002).last_quantity, 0)
 
 
-@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25")
+@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25", ROZETKA_PRICE_FIXED="0")
 class FeedEqualityTests(TestCase):
     """The API must publish exactly what /feeds/rozetka.xml publishes."""
 

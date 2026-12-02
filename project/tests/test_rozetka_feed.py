@@ -25,6 +25,7 @@ from project.prom_feed import (
     build_rozetka_feed,
     render_rozetka_feed,
     rozetka_picture_url,
+    rozetka_fixed,
     rozetka_price,
     rozetka_vendor,
 )
@@ -49,6 +50,24 @@ class RozetkaHelpersTests(PlainTestCase):
         self.assertEqual(rozetka_price(333, Decimal("1.25")), 416)  # 416.25
         self.assertEqual(rozetka_price(10, Decimal("1.25")), 13)  # 12.5 rounds up
         self.assertEqual(rozetka_price(449.5, Decimal("1.25")), 562)  # float site price
+
+    def test_price_fixed_part(self):
+        # 1.28 + 45: owner's formula (02.12.2026)
+        self.assertEqual(rozetka_price(250, Decimal("1.28"), Decimal("45")), 365)
+        self.assertEqual(rozetka_price(1100, Decimal("1.28"), Decimal("45")), 1453)
+
+    @override_settings(ROZETKA_PRICE_MARKUP="1.28", ROZETKA_PRICE_FIXED="45")
+    def test_price_defaults_come_from_settings(self):
+        self.assertEqual(rozetka_price(250), 365)
+        self.assertEqual(rozetka_fixed(), Decimal("45"))
+
+    @override_settings(ROZETKA_PRICE_FIXED="-10")
+    def test_negative_fixed_falls_back_to_default(self):
+        self.assertEqual(rozetka_fixed(), Decimal("45"))
+
+    @override_settings(ROZETKA_PRICE_FIXED="0")
+    def test_zero_fixed_is_allowed(self):
+        self.assertEqual(rozetka_fixed(), Decimal("0"))
 
     def test_vendor_from_brand_spec_else_fallback(self):
         self.assertEqual(rozetka_vendor([("Бренд", "Dinarsu")]), ("Dinarsu", False))
@@ -97,7 +116,7 @@ class RozetkaHelpersTests(PlainTestCase):
         self.assertIn("<![CDATA[", xml)
 
 
-@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25")
+@override_settings(SITE_URL="https://mrcarpet24.com", ROZETKA_PRICE_MARKUP="1.25", ROZETKA_PRICE_FIXED="0")
 class RozetkaFeedTests(TestCase):
     @classmethod
     def setUpTestData(cls):

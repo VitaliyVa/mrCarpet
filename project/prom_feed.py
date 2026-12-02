@@ -15,8 +15,9 @@ Rozetka specifics:
 - offer id is `<product.pk>x<attr.pk>` (Rozetka allows only A-Za-z0-9, so the
   dash of the Google id `<product.pk>-<attr.pk>` is replaced by `x`); stable
   as long as the rows exist. category id is ProductCategory.pk;
-- price = site price (after discount) * ROZETKA_PRICE_MARKUP (settings,
-  default 1.25: Rozetka commission ~20%, 1/0.8), rounded to whole UAH;
+- price = site price (after discount) * ROZETKA_PRICE_MARKUP + ROZETKA_PRICE_FIXED
+  (settings, default 1.28 + 45 UAH: Rozetka takes 21.6% on rugs, the fixed part
+  pays the pickup-point delivery / Smart fee), rounded to whole UAH;
 - `vendor` comes from a «Бренд» / «Торгова марка» spec or a Karat
   collection, else «Без бренду» (see `rozetka_vendor`);
 - descriptions lose size lists and «є такий самий ...» sentences
@@ -184,7 +185,8 @@ ROZETKA_MAX_PARAM = 500
 ROZETKA_MAX_PICTURES = 15
 ROZETKA_MAX_PICTURE_URL = 1999
 ROZETKA_MAX_DESCRIPTION = 3000
-ROZETKA_DEFAULT_MARKUP = "1.25"
+ROZETKA_DEFAULT_MARKUP = "1.28"
+ROZETKA_DEFAULT_FIXED = "45"
 
 _COUNTRY_BY_CATEGORY = {"Турецькі": "Туреччина", "Українські": "Україна"}
 _STANDARD_PARAMS = {"розмір", "колір", "форма", "країна-виробник товару"}
@@ -219,10 +221,26 @@ def rozetka_markup() -> Decimal:
     return value if value > 0 else Decimal(ROZETKA_DEFAULT_MARKUP)
 
 
-def rozetka_price(site_price, markup: Decimal | None = None) -> int:
-    """Site price (after discount) * markup, whole UAH, halves round up."""
-    markup = rozetka_markup() if markup is None else markup
-    scaled = Decimal(str(site_price)) * markup
+def rozetka_fixed() -> Decimal:
+    """Fixed UAH added to every Rozetka price (0 is allowed, negatives are not)."""
+    raw = getattr(settings, "ROZETKA_PRICE_FIXED", ROZETKA_DEFAULT_FIXED)
+    try:
+        value = Decimal(str(raw))
+    except Exception:
+        return Decimal(ROZETKA_DEFAULT_FIXED)
+    return value if value >= 0 else Decimal(ROZETKA_DEFAULT_FIXED)
+
+
+def rozetka_price(site_price, markup: Decimal | None = None, fixed: Decimal | None = None) -> int:
+    """Site price (after discount) * markup + fixed, whole UAH, halves round up.
+
+    A caller that passes `markup` and no `fixed` gets no fixed part (pure
+    scaling); with neither, both come from settings."""
+    if markup is None:
+        markup = rozetka_markup()
+        if fixed is None:
+            fixed = rozetka_fixed()
+    scaled = Decimal(str(site_price)) * markup + (fixed or Decimal(0))
     return int(scaled.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
@@ -488,6 +506,7 @@ def build_rozetka_categories(categories) -> list[dict]:
 
 def build_rozetka_offers(products) -> list[dict]:
     markup = rozetka_markup()
+    fixed = rozetka_fixed()
     offers: list[dict] = []
     seen_names: set[str] = set()
     # pk order keeps the name de-duplication suffixes stable between fetches
@@ -542,7 +561,7 @@ def build_rozetka_offers(products) -> list[dict]:
                 "available": "true" if quantity > 0 else "false",
                 "stock_quantity": quantity,
                 "url": variant_link(product, attr),
-                "price": rozetka_price(site_price, markup),
+                "price": rozetka_price(site_price, markup, fixed),
                 "currencyId": "UAH",
                 "categoryId": category_id,
                 "pictures": pictures,

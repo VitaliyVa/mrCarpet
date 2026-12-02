@@ -13,7 +13,7 @@ poll instead of waiting for the hourly XML feed.
     the feed no longer has is sent as 0. Otherwise the API and the feed would
     keep overwriting each other.
   * Price is sent too, exactly as the feed computes it (site price after
-    discount * markup, prom_feed.rozetka_price). Once the price list's sync
+    discount * markup + fixed, prom_feed.rozetka_price). Once the price list's sync
     type in the cabinet is «Особистий кабінет (API)», Rozetka takes both
     stock and price from the API only and ignores the feed for them.
   * Only offers whose quantity or price differs from what was last sent are
@@ -55,12 +55,19 @@ def feed_offer_state(product_ids=None) -> dict[str, tuple[int, int]]:
     descriptions. `product_ids` narrows the query to the mapped products.
     """
     from project.merchant_feed import feed_products
-    from project.prom_feed import rozetka_markup, rozetka_offer_id, rozetka_pictures, rozetka_price
+    from project.prom_feed import (
+        rozetka_fixed,
+        rozetka_markup,
+        rozetka_offer_id,
+        rozetka_pictures,
+        rozetka_price,
+    )
 
     products = feed_products()
     if product_ids is not None:
         products = products.filter(pk__in=list(product_ids))
     markup = rozetka_markup()
+    fixed = rozetka_fixed()
     state: dict[str, tuple[int, int]] = {}
     for product in products:
         if not rozetka_pictures(product):
@@ -72,7 +79,7 @@ def feed_offer_state(product_ids=None) -> dict[str, tuple[int, int]]:
             site_price = total if total else attr.price
             state[rozetka_offer_id(product, attr)] = (
                 max(int(attr.quantity or 0), 0),
-                rozetka_price(site_price, markup),
+                rozetka_price(site_price, markup, fixed),
             )
     return state
 
