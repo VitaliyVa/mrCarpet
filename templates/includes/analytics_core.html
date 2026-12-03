@@ -159,10 +159,20 @@
   // ---- js_error ---------------------------------------------------------
   var errSeen = {};
   var errCount = 0;
+  // Leaving the page (checkout -> /success/) aborts requests still in flight:
+  // Safari says «Load failed», Chrome «Failed to fetch». Not a bug, so
+  // nothing is reported once the page starts to unload.
+  var leaving = false;
+  w.addEventListener("pagehide", function () { leaving = true; });
+  w.addEventListener("beforeunload", function () { leaving = true; });
+  var NETWORK_RE = /^(TypeError: )?(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|The network connection was lost\.?|cancelled|скасовано|Network Error|Request aborted)$/i;
   function reportError(message, source, line, kind) {
-    if (errCount >= 5) return;
+    if (leaving || errCount >= 5) return;
     var msg = String(message || "").replace(/\s+/g, " ").trim();
     if (!msg || /^(Uncaught )?Script error\.?$/i.test(msg)) return; // cross-origin, no detail
+    // A dropped connection is the buyer's network, not our code: kept, but
+    // as error_kind "network" so real bugs can be filtered out of it.
+    if (NETWORK_RE.test(msg)) kind = "network";
     var src = String(source || "");
     if (/^(chrome|moz|safari|safari-web)-extension:/i.test(src)) return;
     src = src.replace(/[?#].*$/, "").replace(location.origin, "");

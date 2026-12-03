@@ -96,6 +96,12 @@ class Conversation(models.Model):
         blank=True,
         related_name="assistant_conversations",
     )
+    is_internal = models.BooleanField(
+        verbose_name="Тест (власник/адмін)",
+        default=False,
+        db_index=True,
+        help_text="Браузер з позначкою mrc_internal або вхід в адмінку, чи тестове замовлення.",
+    )
     cards_shown = models.PositiveSmallIntegerField(
         verbose_name="Показано карток замовлення", default=0
     )

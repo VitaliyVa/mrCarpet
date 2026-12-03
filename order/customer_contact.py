@@ -169,6 +169,9 @@ def order_checks(order, items=None) -> list[str]:
         items = order_items(order) if items is None else items
         address = (order.address or "").lower()
 
+        if getattr(order, "is_test", False):
+            reason = getattr(order, "test_reason", "") or "позначка в адмінці"
+            lines.append(f"🧪 ТЕСТОВЕ замовлення ({reason}). Не відправляти")
         if order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
             lines.append("⚠️ Rozetka: ще не оплачено, не відправляти")
         if getattr(order, "rozetka_smart", None) is True:

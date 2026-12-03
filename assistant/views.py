@@ -125,7 +125,13 @@ class AssistantMessageView(_SessionAPIView):
         if request.data.get("conversation_id"):
             conversation = _own_conversation(request, request.data.get("conversation_id"))
         if conversation is None:
-            conversation = Conversation.objects.create(session_key=session_key, client_hash=client_hash)
+            from project.internal_traffic import is_internal_request
+
+            conversation = Conversation.objects.create(
+                session_key=session_key,
+                client_hash=client_hash,
+                is_internal=is_internal_request(request),
+            )
         elif (
             conversation.messages.filter(role=Message.ROLE_USER).count() >= MAX_TURNS_PER_CONVERSATION
             or conversation.cost_usd >= MAX_COST_PER_CONVERSATION
@@ -194,6 +200,8 @@ class AssistantOrderPlacedView(_SessionAPIView):
         history.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
         conversation.api_messages = history
         conversation.order = order
+        if getattr(order, "is_test", False):
+            conversation.is_internal = True
         conversation.pending_order = {}
         conversation.save()
         message = Message.objects.create(conversation=conversation, role=Message.ROLE_ASSISTANT, content=text)

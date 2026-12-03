@@ -203,6 +203,9 @@ def send_order_purchase_mp(
     if getattr(order, "source", "site") != "site":
         # Marketplace order (Rozetka): never a site conversion, even with force.
         return False
+    if getattr(order, "is_test", False):
+        logger.info("[ga4-mp] skip order=%s: тестове замовлення", oid)
+        return False
     if not mp_configured():
         logger.warning("[ga4-mp] skip order=%s: GA4_MEASUREMENT_ID/API_SECRET не задані", oid)
         return False
@@ -264,6 +267,9 @@ def send_order_placed_mp(order, request=None, *, session_id: str | None = None) 
     """
     oid = getattr(order, "pk", None)
     if getattr(order, "source", "site") != "site":
+        return False
+    if getattr(order, "is_test", False):
+        logger.info("[ga4-mp] skip order_placed order=%s: тестове замовлення", oid)
         return False
     if not mp_configured():
         logger.warning("[ga4-mp] skip order_placed order=%s: MP не налаштовано", oid)

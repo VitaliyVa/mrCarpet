@@ -97,6 +97,17 @@ class OrderCreateViewSet(mixins.CreateModelMixin, GenericViewSet):
             # на SQLite це тримає exclusive lock і дає "database is locked".
             with transaction.atomic():
                 order = Order.objects.create(**serializer.validated_data)
+                # Owner / staff test orders are flagged before the Telegram
+                # card and GA4 events go out (project/internal_traffic.py).
+                try:
+                    from project.internal_traffic import test_order_reason
+
+                    reason = test_order_reason(order, request)
+                except Exception:
+                    reason = ""
+                if reason:
+                    order.is_test = True
+                    order.test_reason = reason[:120]
                 cart.order = order
                 cart.save(update_fields=["order"])
 

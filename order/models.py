@@ -185,6 +185,18 @@ class Order(AbstractCreatedUpdated):
         blank=True,
         help_text="Який поріг діяв, коли замовлення отримало безкоштовну доставку.",
     )
+    is_test = models.BooleanField(
+        verbose_name="Тестове",
+        default=False,
+        db_index=True,
+        help_text=(
+            "Замовлення власника чи адміна (браузер з позначкою mrc_internal, "
+            "email або телефон працівника, ім'я «тест»). Не йде в GA4 і Google Ads."
+        ),
+    )
+    test_reason = models.CharField(
+        verbose_name="Чому тестове", max_length=120, blank=True, default=""
+    )
     ga4_mp_sent = models.BooleanField(
         verbose_name="GA4 MP purchase надіслано",
         default=False,

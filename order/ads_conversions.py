@@ -65,6 +65,8 @@ def candidate_orders(queryset=None):
 
     # Marketplace orders carry no ad click of ours and must never be uploaded.
     qs = qs.filter(source=Order.SOURCE_SITE)
+    # Owner / staff test orders are not sales.
+    qs = qs.filter(is_test=False)
 
     sale = Q(payment_type=Order.PAYMENT_CASH, status__in=COD_DELIVERED_STATUSES) | (
         ~Q(payment_type=Order.PAYMENT_CASH) & Q(status__in=PREPAID_SALE_STATUSES)

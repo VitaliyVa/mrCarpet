@@ -278,6 +278,21 @@ console.log(JSON.stringify(mrAnalyticsLog.filter(function (e) { return e.event =
         self.assertEqual(result[0]["params"]["error_source"], "/static/a.js")
         self.assertEqual(result[1]["params"]["error_message"], "Err 0 for [email]")
 
+    def test_errors_after_leaving_the_page_are_dropped(self):
+        result = self._run(
+            """
+var fire = function (t, e) { (window.__h[t] || []).forEach(function (fn) { fn(e); }); };
+fire("unhandledrejection", { reason: { message: "Failed to fetch" } });
+fire("pagehide", {});
+fire("unhandledrejection", { reason: { message: "Load failed" } });
+fire("error", { message: "Boom after leave", filename: "", lineno: 1 });
+console.log(JSON.stringify(mrAnalyticsLog.filter(function (e) { return e.event === "js_error"; })));
+"""
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["params"]["error_kind"], "network")
+        self.assertEqual(result[0]["params"]["error_message"], "Failed to fetch")
+
     def test_once_is_per_page(self):
         result = self._run('console.log(JSON.stringify([mrTrackOnce("a"), mrTrackOnce("a")]));')
         self.assertEqual(result, [True, False])

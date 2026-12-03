@@ -103,6 +103,7 @@ class OrderAdmin(admin.ModelAdmin):
     list_display_links = ("order_number", "customer")
     list_filter = (
         "status",
+        "is_test",
         "source",
         "payment_type",
         "free_shipping",
@@ -168,6 +169,8 @@ class OrderAdmin(admin.ModelAdmin):
                     "promocode",
                     "promocode_code",
                     "promocode_discount",
+                    "is_test",
+                    "test_reason",
                     "created",
                     "updated",
                 )

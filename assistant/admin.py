@@ -43,8 +43,8 @@ class MessageInline(admin.TabularInline):
 
 @admin.register(Conversation)
 class ConversationAdmin(admin.ModelAdmin):
-    list_display = ("__str__", "message_count", "order_link", "cost_usd", "updated")
-    list_filter = ("created",)
+    list_display = ("__str__", "is_internal", "message_count", "order_link", "cost_usd", "updated")
+    list_filter = ("is_internal", "created")
     readonly_fields = (
         "id", "created", "updated", "order", "cards_shown", "stock_requests",
         "input_tokens", "output_tokens", "cost_usd", "tech_log",
