@@ -1,3 +1,6 @@
+import logging
+
+from rest_framework.exceptions import Throttled
 from rest_framework.generics import CreateAPIView
 from rest_framework.decorators import api_view
 from rest_framework.views import APIView
@@ -15,31 +18,66 @@ from ..email_utils import (
     build_stock_inquiry_admin_email,
     build_stock_inquiry_customer_email,
 )
+from ..contact_guard import FORM_THROTTLES, request_meta, spam_reason
+from ..ga4_mp import send_contact_submit_mp
 from ..models import ContactRequest, SMTPSettings, StockInquiry, Subscription
 from ..smtp_utils import send_smtp_mail_async
 from ..telegram_utils import notify_contact, notify_stock
 
 
-class ContactRequestCreateView(APIView):
+logger = logging.getLogger(__name__)
+
+
+class FormThrottleMixin:
+    """Per-IP limit for public forms; a 429 the front end can show as text."""
+
+    throttle_classes = FORM_THROTTLES
+
+    def handle_exception(self, exc):
+        if isinstance(exc, Throttled):
+            return Response(
+                {"message": "Забагато спроб. Спробуйте за кілька хвилин."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        return super().handle_exception(exc)
+
+
+class ContactRequestCreateView(FormThrottleMixin, APIView):
     queryset = ContactRequest.objects.all()
     serializer_class = ContactRequestSerializer
 
     def post(self, request, *args, **kwargs):
         serializer = ContactRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        from_email = serializer.save()
-        subject, plain, html = build_contact_received_email(from_email)
+
+        reason = spam_reason(request.data)
+        meta = request_meta(request)
+        contact = serializer.save(
+            source=ContactRequest.SOURCE_FORM,
+            is_spam=bool(reason),
+            spam_reason=reason,
+            **meta,
+        )
+        if reason:
+            # Looks like a script: kept in the admin (a real lead caught by
+            # mistake can be found), but no Telegram, no auto-reply email.
+            # The answer is the normal success one, so a bot learns nothing.
+            logger.info("[contact] flagged %s ip=%s", reason, meta.get("ip"))
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+        subject, plain, html = build_contact_received_email(contact)
         send_smtp_mail_async(
             subject,
             plain,
-            [from_email.email],
+            [contact.email],
             html_message=html,
         )
-        notify_contact(from_email)
+        notify_contact(contact)
+        send_contact_submit_mp(contact, request)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
-class StockInquiryCreateView(APIView):
+class StockInquiryCreateView(FormThrottleMixin, APIView):
     """Запит про наявність розміру — зберігаємо в адмінці + лист на shop email."""
 
     def post(self, request, *args, **kwargs):
@@ -82,7 +120,7 @@ class StockInquiryCreateView(APIView):
         )
 
 
-class SubscriptionCreateView(CreateAPIView):
+class SubscriptionCreateView(FormThrottleMixin, CreateAPIView):
     queryset = Subscription.objects.all()
     serializer_class = SubscriptionSerializer
 

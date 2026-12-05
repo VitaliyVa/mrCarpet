@@ -352,3 +352,45 @@ def _enqueue(order_id, client_id, session_id, sender) -> None:
         threading.Thread(target=_run, daemon=True).start()
 
     transaction.on_commit(_schedule)
+
+
+def send_contact_submit_mp(contact, request) -> None:
+    """`contact_submit` with the page the form was sent from (non-blocking).
+
+    The browser already sends `generate_lead`, but that never arrives from a
+    visitor who blocks analytics or from a script, so a lead could not be tied
+    to a page. This one goes from the server with the page from the Referer
+    header. A different name keeps the lead count in GA4 from doubling.
+    Skipped without the `_ga` cookie (nobody to attach the event to) and for
+    the owner's own test browsers.
+    """
+    from project.internal_traffic import is_internal_request
+
+    if not mp_configured() or contact.is_spam or is_internal_request(request):
+        return
+    cid = client_id_from_ga_cookie(request.COOKIES.get("_ga"))
+    if not cid:
+        return
+    params = {
+        "page_location": contact.page_url or "",
+        "form": "contact",
+        "engagement_time_msec": 1,
+    }
+    sid = session_id_from_request(request)
+    if sid:
+        params["session_id"] = sid
+    body = {
+        "client_id": cid,
+        "events": [{"name": "contact_submit", "params": params}],
+    }
+    qs = urlencode(
+        {"measurement_id": _measurement_id(), "api_secret": _api_secret()}
+    )
+
+    def _run():
+        try:
+            requests.post(f"{MP_COLLECT}?{qs}", json=body, timeout=MP_TIMEOUT)
+        except Exception:
+            logger.exception("[ga4-mp] contact_submit failed")
+
+    threading.Thread(target=_run, daemon=True).start()

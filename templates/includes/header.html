@@ -1,4 +1,4 @@
-{% load thumbnails %}
+{% load thumbnails contact_guard %}
 {% comment %} Menu pictures carry data-defer-src: they sit in opacity:0 dropdowns that lazy-loading
    still counts as on screen, so _base.html swaps them in after load / first interaction. {% endcomment %}
 <header class="header">
@@ -866,6 +866,33 @@
                   placeholder="Коментар / питання"
                   required
                 ></textarea>
+              </div>
+
+              {% comment %} Bot traps. Collected by the same script as the visible fields
+                 (class validation_input); data-required="false" keeps them
+                 out of validation. "website" is hidden from people, bots fill
+                 it. "form_token" is a signed timestamp, see project/contact_guard.py. {% endcomment %}
+              <div class="validation_container" aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden">
+                <input
+                  class="validation_input"
+                  name="website"
+                  type="text"
+                  data-type="name"
+                  data-required="false"
+                  tabindex="-1"
+                  autocomplete="off"
+                  value=""
+                />
+              </div>
+              <div class="validation_container" style="display:none">
+                <input
+                  class="validation_input"
+                  name="form_token"
+                  type="hidden"
+                  data-type="name"
+                  data-required="false"
+                  value="{% contact_form_token %}"
+                />
               </div>
             </div>
 

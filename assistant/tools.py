@@ -969,6 +969,7 @@ def request_callback(ctx: ToolContext, full_name: str, request: str, phone: str 
     contact = ContactRequest.objects.create(
         name=name,
         email=email,
+        source=ContactRequest.SOURCE_CHAT,
         text=f"Заявка з чат-бота на сайті. Телефон: {normalized or '—'}\n{text}{link}",
     )
     ctx.conversation.stock_requests = (ctx.conversation.stock_requests or 0) + 1

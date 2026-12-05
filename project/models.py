@@ -21,6 +21,41 @@ class ContactRequest(AbstractCreatedUpdated):
         default=False
     )
 
+    SOURCE_FORM = "form"
+    SOURCE_CHAT = "chat"
+    SOURCE_CHOICES = [
+        (SOURCE_FORM, "Форма на сайті"),
+        (SOURCE_CHAT, "Чат-бот"),
+    ]
+    # Where the message came from. Filled by the API view from the request;
+    # the form itself only sends name, email and text.
+    source = models.CharField(
+        "Звідки", max_length=10, choices=SOURCE_CHOICES, default=SOURCE_FORM
+    )
+    page_url = models.CharField(
+        "Сторінка, з якої відправили", max_length=500, blank=True, default=""
+    )
+    ip = models.GenericIPAddressField("IP", null=True, blank=True)
+    user_agent = models.CharField("Браузер", max_length=300, blank=True, default="")
+    accept_language = models.CharField(
+        "Мова браузера", max_length=100, blank=True, default=""
+    )
+    utm_source = models.CharField("utm_source", max_length=150, blank=True, default="")
+    utm_medium = models.CharField("utm_medium", max_length=150, blank=True, default="")
+    utm_campaign = models.CharField(
+        "utm_campaign", max_length=150, blank=True, default=""
+    )
+    ad_click_id = models.CharField(
+        "Рекламний клік (gclid)", max_length=255, blank=True, default=""
+    )
+    ga_client_id = models.CharField(
+        "GA4 client_id", max_length=40, blank=True, default=""
+    )
+    is_spam = models.BooleanField("Підозра на спам", default=False, db_index=True)
+    spam_reason = models.CharField(
+        "Чому спам", max_length=40, blank=True, default=""
+    )
+
     class Meta:
         verbose_name = "Контактна форма"
         verbose_name_plural = "Контактні форми"

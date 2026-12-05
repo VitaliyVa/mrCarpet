@@ -170,6 +170,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Caps POST attempts on login, register and password reset (project/rate_limit.py).
+    'project.rate_limit.AuthRateLimitMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -316,6 +318,13 @@ REST_FRAMEWORK = {
     'ORDERING_PARAM': 'sort',
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 12,
+    # Public forms (contact, stock inquiry, newsletter): per visitor IP, see
+    # project/contact_guard.py. Counted in the local-memory cache of each
+    # gunicorn process, so the real ceiling is up to 2x these numbers.
+    'DEFAULT_THROTTLE_RATES': {
+        'form_burst': '4/min',
+        'form_hour': '12/hour',
+    },
 }
 
 LIQPAY_PUBLIC_KEY = config("LIQPAY_PUBLIC_KEY", None)

@@ -42,3 +42,6 @@ ops/ga4/*.json
 
 # Playwright MCP artifacts (снапшоти/скріншоти браузера)
 .playwright-mcp/
+
+# scratch folder: holds DB backups and screenshots, never commit
+/tmp/

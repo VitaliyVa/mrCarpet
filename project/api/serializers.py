@@ -13,6 +13,8 @@ class ContactRequestSerializer(serializers.ModelSerializer):
             "email",
             "text",
         ]
+        # No cap on a TextField lets one request store megabytes.
+        extra_kwargs = {"text": {"max_length": 3000}}
 
 
 class SubscriptionSerializer(serializers.ModelSerializer):

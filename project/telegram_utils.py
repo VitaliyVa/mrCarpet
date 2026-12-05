@@ -397,14 +397,30 @@ def format_order_message(order, event="new"):
 
 
 def format_contact_message(contact):
-    return "\n".join(
-        [
-            "📩 Нова контактна форма",
-            f"Ім'я: {contact.name}",
-            f"Email: {contact.email}",
-            f"Коментар: {contact.text}",
-        ]
-    )
+    lines = [
+        "📩 Нова контактна форма",
+        f"Ім'я: {contact.name}",
+        f"Email: {contact.email}",
+        f"Коментар: {contact.text}",
+    ]
+    # Where the message came from (empty for chat requests and old rows).
+    page = getattr(contact, "page_url", "") or ""
+    if page:
+        lines.append(f"Сторінка: {page}")
+    utm = [
+        v
+        for v in (
+            getattr(contact, "utm_source", ""),
+            getattr(contact, "utm_medium", ""),
+            getattr(contact, "utm_campaign", ""),
+        )
+        if v
+    ]
+    if utm:
+        lines.append("Реклама: " + " / ".join(utm))
+    elif getattr(contact, "ad_click_id", ""):
+        lines.append("Реклама: клік Google Ads")
+    return "\n".join(lines)
 
 
 def format_stock_message(inquiry):

@@ -239,12 +239,68 @@ class RozetkaSettingsAdmin(admin.ModelAdmin):
 
 
 class ContactRequestAdmin(admin.ModelAdmin):
-    list_display = ["name", "email", "text", "is_processed", "created"]
-    search_fields = ["name", "email", "text"]
-    list_filter = ["created"]
+    list_display = [
+        "name",
+        "email",
+        "text",
+        "source",
+        "page_url",
+        "ip",
+        "is_spam",
+        "is_processed",
+        "created",
+    ]
+    search_fields = ["name", "email", "text", "ip", "page_url"]
+    list_filter = ["is_spam", "is_processed", "source", "created"]
     date_hierarchy = "created"
     ordering = ["-created"]
-    readonly_fields = ["created", "email", "text", "name"]
+    readonly_fields = [
+        "created",
+        "email",
+        "text",
+        "name",
+        "source",
+        "page_url",
+        "ip",
+        "user_agent",
+        "accept_language",
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "ad_click_id",
+        "ga_client_id",
+        "is_spam",
+        "spam_reason",
+    ]
+    fieldsets = [
+        (None, {"fields": ["name", "email", "text", "created", "is_processed"]}),
+        (
+            "Звідки прийшло",
+            {
+                "fields": [
+                    "source",
+                    "page_url",
+                    "utm_source",
+                    "utm_medium",
+                    "utm_campaign",
+                    "ad_click_id",
+                    "ga_client_id",
+                ]
+            },
+        ),
+        (
+            "Хто відправив і перевірка на спам",
+            {
+                "fields": [
+                    "ip",
+                    "user_agent",
+                    "accept_language",
+                    "is_spam",
+                    "spam_reason",
+                ]
+            },
+        ),
+    ]
 
     def has_delete_permission(self, request, obj=None):
         return True
