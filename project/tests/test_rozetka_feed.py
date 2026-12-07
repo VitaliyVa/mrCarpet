@@ -248,6 +248,34 @@ class RozetkaFeedTests(TestCase):
         ids = {c.get("id") for c in root.findall("shop/categories/category")}
         self.assertIn(str(ROZETKA_FALLBACK_CATEGORY_ID), ids)
 
+    def test_site_only_kids_link_is_hidden_from_marketplaces(self):
+        from unittest import mock
+
+        from project.prom_feed import marketplace_categories
+
+        kids = ProductCategory.objects.create(title="В дитячу", slug="v-ditiachu")
+        self.product.categories.add(kids)
+        self.assertIn(kids, marketplace_categories(self.product))
+        links = {"v-ditiachu": frozenset({self.product.slug})}
+        with mock.patch("project.prom_feed.SITE_ONLY_CATEGORY_LINKS", links):
+            self.assertNotIn(kids, marketplace_categories(self.product))
+            offer = self._root().find("shop/offers/offer")
+        params = {p.get("name"): p.text for p in offer.findall("param")}
+        self.assertNotIn("Для дитячої", params.get("Призначення") or "")
+        self.assertEqual(offer.findtext("categoryId"), str(self.category.pk))
+
+    def test_site_only_link_never_leaves_product_without_categories(self):
+        from unittest import mock
+
+        from project.prom_feed import marketplace_categories
+
+        self.product.categories.clear()
+        kids = ProductCategory.objects.create(title="В дитячу", slug="v-ditiachu")
+        self.product.categories.add(kids)
+        links = {"v-ditiachu": frozenset({self.product.slug})}
+        with mock.patch("project.prom_feed.SITE_ONLY_CATEGORY_LINKS", links):
+            self.assertEqual(marketplace_categories(self.product), [kids])
+
     def test_every_offer_category_is_declared(self):
         root = self._root()
         ids = {c.get("id") for c in root.findall("shop/categories/category")}

@@ -43,3 +43,53 @@ class CategoryTextTemplateTests(TestCase):
         self.assertIn("Вступ про турецькі", html)
         self.assertIn("Текст про турецькі килими", html)
         self.assertIn("Питання тест?", html)
+
+
+kids_mig = importlib.import_module("catalog.migrations.0055_kids_category_more_products")
+
+
+class KidsCategoryMigrationTests(TestCase):
+    def setUp(self):
+        from catalog.models import Product
+
+        self.cat = ProductCategory.objects.create(title="В дитячу", slug="v-ditiachu")
+        self.tiger = Product.objects.create(title="Тигр", slug=kids_mig.PRODUCTS[0])
+        self.other = Product.objects.create(title="Інший", slug="kilim-inshii")
+
+    def test_links_products_and_swaps_0049_texts_once(self):
+        mig.forwards(django_apps, None)  # the 0049 copy, as on prod
+        self.cat.refresh_from_db()
+        tail = self.cat.body[len(kids_mig.OLD["body"]):]
+        self.assertTrue(tail)  # tips + delivery that follow
+        kids_mig.forwards(django_apps, None)
+        kids_mig.forwards(django_apps, None)
+        self.cat.refresh_from_db()
+        self.assertIn(self.cat, self.tiger.categories.all())
+        self.assertNotIn(self.cat, self.other.categories.all())
+        self.assertEqual(self.cat.meta_title, kids_mig.NEW["meta_title"])
+        self.assertEqual(self.cat.meta_description, kids_mig.NEW["meta_description"])
+        self.assertEqual(self.cat.intro, kids_mig.NEW["intro"])
+        self.assertEqual(self.cat.body, kids_mig.NEW["body"] + tail)
+        self.assertEqual(self.cat.body.count("Estera"), 1)
+        for text in kids_mig.NEW.values():
+            self.assertNotIn("—", text)
+            self.assertNotIn("–", text)
+
+    def test_admin_edits_win(self):
+        self.cat.meta_title = "Мій заголовок"
+        self.cat.intro = "Свій вступ"
+        self.cat.body = "<p>Свій текст</p>"
+        self.cat.save()
+        kids_mig.forwards(django_apps, None)
+        self.cat.refresh_from_db()
+        self.assertEqual(self.cat.meta_title, "Мій заголовок")
+        self.assertEqual(self.cat.intro, "Свій вступ")
+        self.assertEqual(self.cat.body, "<p>Свій текст</p>")
+        self.assertIn(self.cat, self.tiger.categories.all())
+
+
+class KidsLinksStayOffMarketplacesTests(TestCase):
+    def test_feed_guard_lists_the_same_products(self):
+        from project.prom_feed import SITE_ONLY_CATEGORY_LINKS
+
+        self.assertEqual(SITE_ONLY_CATEGORY_LINKS["v-ditiachu"], frozenset(kids_mig.PRODUCTS))

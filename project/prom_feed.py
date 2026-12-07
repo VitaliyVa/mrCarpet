@@ -61,6 +61,34 @@ CATEGORY_ROOT_ID = 1
 CATEGORY_ROOT_NAME = "Килими"
 
 
+# Products linked to a category for the site page only (kids picks, 08.12.2026).
+# Rozetka approved these offers in their old category; a new categoryId or
+# «Призначення» could send them back to moderation, so marketplace feeds
+# ignore these links. Remove a slug here once you want the marketplace to move it.
+SITE_ONLY_CATEGORY_LINKS = {
+    "v-ditiachu": frozenset({
+        "kilim-priamokutnii-tigr-kolibri-11122190",
+        "kilim-priamokutnii-riznokolorovii-bez-nazvi",
+        "kilim-ovalnii-oranzhevii",
+        "kilim-ovalnii-oranzhevo-zhovtii",
+        "kilim-priamokutnii-buzkovii-estera-mr-452",
+        "kilim-priamokutnii-bezhevii-estera-mr-460-beige",
+        "kilim-priamokutnii-svitlo-sirii-estera-mr-461-light-grey",
+        "kilim-ovalnii-191819",
+    }),
+}
+
+
+def marketplace_categories(product) -> list:
+    """Product categories as Prom/Rozetka should see them (site-only links dropped)."""
+    cats = list(product.categories.all())
+    kept = [
+        c for c in cats
+        if product.slug not in SITE_ONLY_CATEGORY_LINKS.get(c.slug, ())
+    ]
+    return kept or cats
+
+
 def _text(value: str | None, limit: int) -> str:
     return fix_utf8_mojibake(strip_tags(value or "")).strip()[:limit]
 
@@ -92,7 +120,7 @@ def build_offers(products) -> list[dict]:
         specs = product_specs(product)
         color = product_color(product, specs)
         link = absolute_site_url(product.get_absolute_url())
-        categories = list(product.categories.all())
+        categories = marketplace_categories(product)
         category_id = CATEGORY_ROOT_ID + categories[0].pk if categories else CATEGORY_ROOT_ID
 
         for attr in product.product_attr.select_related("size").order_by(
@@ -520,7 +548,7 @@ def build_rozetka_offers(products) -> list[dict]:
         specs = product_specs(product)
         color = product_color(product, specs)
         vendor, vendor_fallback = rozetka_vendor(specs, product.title)
-        categories = list(product.categories.all())
+        categories = marketplace_categories(product)
         category_id = rozetka_category_id(categories)
         country = _rozetka_country(specs, categories)
         rooms = _rozetka_rooms(categories)
