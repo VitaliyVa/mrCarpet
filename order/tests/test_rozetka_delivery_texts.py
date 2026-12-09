@@ -122,7 +122,7 @@ class RequisitesButtonTests(_Rz, TestCase):
         self.assertIn("«Ворсинка» на Rozetka", text)
         self.assertIn("ФОП Тест\nIBAN UA00 0000", text)
         self.assertIn("💰 Сума: 621 грн", text)
-        self.assertIn("Оплата за замовлення №", text)
+        self.assertIn("Призначення платежу: «Оплата за товар»", text)
         self.assertIn("🛍 Килим овальний сірий Fantasy Grey", text)
         self.assertIn("🚚 ROZETKA Delivery: Київ, Повітряних сил пр-т, 36", text)
         self.assertIn("Доставка для вас безкоштовна (Rozetka Smart)", text)
