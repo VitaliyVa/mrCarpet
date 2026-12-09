@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 CB_MESSAGE = "ordtx"
 CB_CALL = "ordcl"
 CB_REQUISITES = "ordrq"
+CB_WAIT = "ordwt"
 SIGN_SALT = "order-viber"
 LINK_MAX_AGE = 60 * 60 * 24 * 30
 
@@ -496,24 +497,69 @@ def payment_requisites() -> str:
         return ""
 
 
-def requisites_message(order, requisites: str | None = None) -> str:
-    """Text with the bank details for an order paid to our account."""
+def requisites_message(order, requisites: str | None = None, items=None) -> str:
+    """Order summary first (as in the welcome text), then why and how to pay
+    by bank transfer, then the bank details. Simple words, one fact per line."""
     requisites = payment_requisites() if requisites is None else requisites
+    items = order_items(order) if items is None else items
     number = order.order_number or order.pk
     name = (order.name or "").strip()
     total = f"{float(order.total_price or 0):.0f} грн"
     lines = [
         f"{greeting(name)} 👋",
-        f"{_shop_intro(order)} Дякуємо за замовлення №{number} ✅",
+        f"{_shop_intro(order)} Ми отримали ваше замовлення №{number} ✅",
         "",
-        "💳 Реквізити для оплати:",
+    ]
+    lines += [f"🛍 {_item_label(i)}" for i in items] or ["🛍 (див. замовлення)"]
+    delivery = _place_text(order)
+    if delivery:
+        lines.append(f"🚚 {carrier(order)}: {delivery}")
+    lines += _shipping_lines(order)[:1]
+    lines += [
+        "",
+        "Ви обрали оплату на рахунок, тобто переказом за реквізитами 🙂",
+        "Це можна зробити в застосунку будь-якого банку: «Платежі» → «За реквізитами» (IBAN).",
+        "",
+        "💳 Реквізити для переказу:",
         requisites,
         "",
         f"💰 Сума: {total}",
         f"📝 Призначення платежу: Оплата за замовлення №{number}",
         "",
-        "Після оплати надішліть, будь ласка, квитанцію або просто напишіть нам 🙏",
+        "Коли оплатите, надішліть, будь ласка, квитанцію або просто напишіть нам 🙏",
         "Відправимо одразу, як побачимо оплату.",
+    ]
+    return "\n".join(lines)
+
+
+def out_of_stock_message(order, items=None) -> str:
+    """Apology: the rug is not in the shop now, we can bring it from our
+    warehouse in 2-3 days. Asks whether the buyer will wait."""
+    from order.models import Order
+
+    items = order_items(order) if items is None else items
+    number = order.order_number or order.pk
+    name = (order.name or "").strip()
+    goods = [f"🛍 {_item_label(i)}" for i in items] or ["🛍 (див. замовлення)"]
+    one = len(goods) == 1
+    rug = "цього килима" if one else "цих килимів"
+    lines = [
+        f"{greeting(name)} 👋",
+        f"{_shop_intro(order)} Дякуємо за ваше замовлення №{number} 🙏",
+        "",
+        *goods,
+        "",
+        f"На жаль, саме {rug} зараз немає в магазині 😔 Вибачте, будь ласка, що так вийшло.",
+        f"Ми можемо привезти {'його' if one else 'їх'} з нашого складу за 2-3 дні "
+        "і одразу відправимо вам 🚚",
+        "",
+        "Чи зможете трохи зачекати? ⏳",
+    ]
+    if order.payment_type == Order.PAYMENT_PREPAY:
+        lines.append("Оплачувати поки не потрібно: напишемо вам, щойно килим буде у нас.")
+    lines += [
+        "Якщо чекати незручно, підберемо схожий килим, який є в наявності, "
+        "або скасуємо замовлення. Як вам краще?",
     ]
     return "\n".join(lines)
 
@@ -629,15 +675,16 @@ def order_keyboard(order, *, taken_by: str = "") -> dict:
     except Exception:
         logger.exception("rozetka take button failed for order %s", order.pk)
         take = None
-    if order.payment_type == "prepay":
-        rows.append([
-            {"text": "💳 Текст з реквізитами", "callback_data": f"{CB_REQUISITES}:{order.pk}"},
-        ])
     if take is not None:
         if taken_by and take["text"].startswith("🟢"):
             take = {**take, "text": f"🟢 В роботі: {taken_by}"[:60]}
         rows.append([take])
     rows.append([{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}])
+    extra = []
+    if order.payment_type == "prepay":
+        extra.append({"text": "💳 Текст з реквізитами", "callback_data": f"{CB_REQUISITES}:{order.pk}"})
+    extra.append({"text": "⏳ Немає в наявності", "callback_data": f"{CB_WAIT}:{order.pk}"})
+    rows.append(extra)
     return {"inline_keyboard": rows}
 
 
@@ -712,7 +759,7 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
-    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES):
+    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES, CB_WAIT):
         from order.bot_status import handle_status_callback
 
         return handle_status_callback(callback)
@@ -741,6 +788,12 @@ def handle_order_callback(callback: dict) -> bool:
             text = (
                 "Скопіюйте і надішліть покупцю (натисніть на текст):\n"
                 f"<pre>{_esc(customer_message(order, items))}</pre>"
+            )
+            markup = messenger_buttons(order)
+        elif action == CB_WAIT:
+            text = (
+                "Скопіюйте і надішліть покупцю (натисніть на текст):"+"\n"
+                f"<pre>{_esc(out_of_stock_message(order, items))}</pre>"
             )
             markup = messenger_buttons(order)
         elif action == CB_REQUISITES:

@@ -123,6 +123,13 @@ class RequisitesButtonTests(_Rz, TestCase):
         self.assertIn("ФОП Тест\nIBAN UA00 0000", text)
         self.assertIn("💰 Сума: 621 грн", text)
         self.assertIn("Оплата за замовлення №", text)
+        self.assertIn("🛍 Килим овальний сірий Fantasy Grey", text)
+        self.assertIn("🚚 ROZETKA Delivery: Київ, Повітряних сил пр-т, 36", text)
+        self.assertIn("Доставка для вас безкоштовна (Rozetka Smart)", text)
+        self.assertIn("Ви обрали оплату на рахунок", text)
+        # order summary goes before the bank details
+        self.assertLess(text.index("🛍"), text.index("💳 Реквізити"))
+        self.assertNotIn("—", text)
 
     @patch("project.telegram_api.answer_callback_query")
     @patch("project.telegram_api.send_message")
@@ -155,3 +162,41 @@ class PhotoFallbackTests(TestCase):
         blob = _photo_jpeg("products/no-such-file.png")
         self.assertTrue(blob and blob[:2] == b"\xff\xd8")
         self.assertIn("/media/products/no-such-file.png", get.call_args.args[0])
+
+
+class OutOfStockTemplateTests(_Rz, TestCase):
+    def setUp(self):
+        TelegramSettings.objects.update_or_create(
+            pk=1, defaults={"bot_token": "t", "chat_id": "-100", "is_enabled": True}
+        )
+
+    def test_text(self):
+        from order.customer_contact import out_of_stock_message
+
+        text = out_of_stock_message(self._rz())
+        self.assertIn("🛍 Килим овальний сірий Fantasy Grey", text)
+        self.assertIn("немає в магазині", text)
+        self.assertIn("Вибачте", text)
+        self.assertIn("за 2-3 дні", text)
+        self.assertIn("Чи зможете трохи зачекати?", text)
+        self.assertIn("Оплачувати поки не потрібно", text)  # prepay order
+        self.assertLess(text.index("🛍"), text.index("немає в магазині"))
+        self.assertNotIn("—", text)
+        cash = out_of_stock_message(self._order())
+        self.assertNotIn("Оплачувати поки", cash)
+        self.assertIn("mr.Carpet", cash)
+
+    @patch("project.telegram_api.answer_callback_query")
+    @patch("project.telegram_api.send_message")
+    def test_button_on_every_order(self, send, answer):
+        from order.customer_contact import handle_order_callback, order_keyboard
+
+        order = self._order()
+        buttons = [b for row in order_keyboard(order)["inline_keyboard"] for b in row]
+        wait = [b for b in buttons if b["text"] == "⏳ Немає в наявності"]
+        self.assertEqual(len(wait), 1)
+        self.assertTrue(handle_order_callback(
+            {"id": "1", "data": wait[0]["callback_data"],
+             "message": {"message_id": 7, "chat": {"id": -100}}}))
+        self.assertIn("<pre>", send.call_args.args[0])
+        self.assertIn("за 2-3 дні", send.call_args.args[0])
