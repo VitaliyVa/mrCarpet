@@ -198,6 +198,9 @@ services:
     user: "0:0"
     volumes:
       - .:/app
+      # Product photos for the Telegram order card live in media_volume, not
+      # in the repo folder; without it Rozetka orders came with no photos.
+      - media_volume:/app/media:ro
     environment:
       - DEBUG=False
       - ALLOWED_HOSTS=mrcarpet24.com,www.mrcarpet24.com

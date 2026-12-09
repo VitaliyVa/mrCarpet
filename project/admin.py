@@ -403,6 +403,16 @@ class ShopSettingsAdmin(admin.ModelAdmin):
             },
         ),
         (
+            "Оплата на рахунок",
+            {
+                "description": (
+                    "Для замовлень з оплатою на рахунок (Rozetka «Оплата на рахунок продавця»). "
+                    "Порожньо: кнопка в боті попросить заповнити."
+                ),
+                "fields": ("payment_requisites",),
+            },
+        ),
+        (
             "Новинка",
             {
                 "description": (

@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 CB_MESSAGE = "ordtx"
 CB_CALL = "ordcl"
+CB_REQUISITES = "ordrq"
 SIGN_SALT = "order-viber"
 LINK_MAX_AGE = 60 * 60 * 24 * 30
 
@@ -175,9 +176,20 @@ def order_checks(order, items=None) -> list[str]:
         if order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
             lines.append("⚠️ Rozetka: ще не оплачено, не відправляти")
         if getattr(order, "rozetka_smart", None) is True:
+            if carrier(order) == ROZETKA_DELIVERY:
+                lines.append(
+                    "ℹ️ Smart, ROZETKA Delivery: одне місце, сторона до 120 см, до 15 кг. "
+                    "Відправлення створити в модулі ROZETKA Delivery. Здаєте в Meest: сторона до 70 см"
+                )
+            else:
+                lines.append(
+                    "ℹ️ Smart: одне місце, сторона до 120 см, до 30 кг. "
+                    "Платник доставки в ТТН: третя особа (Rozetka). Більша посилка = доставку платимо ми"
+                )
+        if order.payment_type == Order.PAYMENT_PREPAY:
             lines.append(
-                "ℹ️ Smart: одне місце, сторона до 120 см, до 30 кг. "
-                "Платник доставки в ТТН: третя особа (Rozetka). Більша посилка = доставку платимо ми"
+                "⚠️ Оплата на рахунок: надішліть реквізити (кнопка «💳 Текст з реквізитами»), "
+                "відправляйте тільки після того, як гроші прийдуть"
             )
         if not order.phone:
             lines.append("⚠️ Немає телефону")
@@ -283,7 +295,11 @@ def _payment_text(order) -> str:
     if order.payment_type in (Order.PAYMENT_LIQPAY, Order.PAYMENT_ROZETKA):
         return f"{total}, вже оплачено"
     if order.payment_type == Order.PAYMENT_PREPAY:
+        if _is_rozetka(order):
+            return f"{total}, оплата на рахунок. Реквізити надішлемо окремим повідомленням"
         return f"{total}, передоплата на картку"
+    if order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
+        return f"{total}, оплата онлайн на Rozetka (ще не пройшла)"
     return total
 
 
@@ -333,6 +349,82 @@ def _shop_intro(order) -> str:
     return "Це магазин килимів mr.Carpet."
 
 
+NOVA_POSHTA = "Нова Пошта"
+ROZETKA_DELIVERY = "ROZETKA Delivery"
+# Rozetka seller terms (sellerhelp p732, p828), checked 09.12.2026.
+ROZETKA_DELIVERY_SELLER_FEE = 35
+ROZETKA_DELIVERY_BUYER_FEE = 49
+ROZETKA_DELIVERY_FREE_FROM = 1000
+_CARRIERS = (
+    ("rozetka delivery", ROZETKA_DELIVERY),
+    ("meest", "Meest"),
+    ("укрпошт", "Укрпошта"),
+)
+_CARRIER_OF = {
+    NOVA_POSHTA: "Нової Пошти",
+    "Укрпошта": "Укрпошти",
+}
+_CARRIER_TO = {
+    NOVA_POSHTA: "на Нову Пошту",
+    ROZETKA_DELIVERY: "у магазин ROZETKA",
+    "Meest": "на Meest",
+    "Укрпошта": "на Укрпошту",
+}
+
+
+def carrier(order) -> str:
+    """Who delivers: Rozetka imports keep the service name in the address."""
+    text = f"{order.address or ''} {order.city or ''}".lower()
+    for needle, name in _CARRIERS:
+        if needle in text:
+            return name
+    return NOVA_POSHTA
+
+
+def _place_text(order) -> str:
+    """City and branch without the carrier name repeated in front."""
+    text = _delivery_text(order)
+    name = carrier(order)
+    return re.sub(rf"(^|,\s*){re.escape(name)}\s*,?\s*", r"\1", text, count=1, flags=re.I).strip(" ,")
+
+
+def _rozetka_delivery_buyer_fee(order) -> int:
+    total = float(order.total_price or 0)
+    return 0 if total >= ROZETKA_DELIVERY_FREE_FROM else ROZETKA_DELIVERY_BUYER_FEE
+
+
+def delivery_payer_line(order) -> str:
+    """For the shop chat: who pays the delivery and what it costs us."""
+    name = carrier(order)
+    if _is_rozetka(order):
+        if getattr(order, "rozetka_smart", None) is True:
+            from project.rozetka_orders import smart_fee
+
+            line = (
+                "🚚 Доставка: для покупця безкоштовна (Smart), платить Rozetka. "
+                f"З нас {smart_fee(order.total_price)} грн, спишуть з балансу"
+            )
+            if name == ROZETKA_DELIVERY:
+                return line + f" (і, можливо, {ROZETKA_DELIVERY_SELLER_FEE} грн за видачу)"
+            return line + ". У ТТН платник: третя особа"
+        if name == ROZETKA_DELIVERY:
+            fee = _rozetka_delivery_buyer_fee(order)
+            buyer = "безкоштовна" if fee == 0 else f"{fee} грн"
+            return (
+                f"🚚 Доставка: покупцю {buyer} (умови Rozetka), "
+                f"з нас {ROZETKA_DELIVERY_SELLER_FEE} грн за видачу"
+            )
+        return (
+            f"🚚 Доставку оплачує покупець за тарифом {_CARRIER_OF.get(name, name)}. "
+            "Безкоштовна доставка від суми діє тільки на сайті"
+        )
+    if order.free_shipping:
+        threshold = getattr(order, "free_shipping_threshold", None)
+        since = f" (від {threshold} грн)" if threshold else ""
+        return f"🎁 Безкоштовна доставка{since}: платимо ми, у ТТН платник відправник"
+    return f"🚚 Доставку оплачує покупець за тарифом {_CARRIER_OF.get(name, name)}"
+
+
 def _free_delivery(order) -> bool:
     return bool(order.free_shipping) or getattr(order, "rozetka_smart", None) is True
 
@@ -345,6 +437,13 @@ def _shipping_lines(order) -> list[str]:
         return ["📦 Доставка для вас безкоштовна (Rozetka Smart)"]
     if order.free_shipping:
         return ["📦 Доставка для вас безкоштовна"]
+    if _is_rozetka(order):
+        if carrier(order) == ROZETKA_DELIVERY:
+            fee = _rozetka_delivery_buyer_fee(order)
+            return ["📦 Доставка для вас безкоштовна" if fee == 0
+                    else f"📦 Доставка в магазин ROZETKA: {fee} грн, за умовами Rozetka"]
+        via = carrier(order)
+        return [f"📦 Доставка за тарифом {_CARRIER_OF.get(via, via)}, оплата при отриманні"]
     lines = ["📦 Доставка за тарифом Нової Пошти, оплата на пошті"]
     threshold = _shop_threshold() if order.source == Order.SOURCE_SITE else 0
     if threshold:
@@ -374,15 +473,47 @@ def customer_message(order, items=None) -> str:
     ]
     lines += [f"🛍 {_item_label(i)}" for i in items] or ["🛍 (див. замовлення)"]
     lines.append(f"💰 {_payment_text(order)}")
-    delivery = _delivery_text(order)
+    delivery = _place_text(order)
     if delivery:
-        lines.append(f"🚚 Нова Пошта: {delivery}")
+        lines.append(f"🚚 {carrier(order)}: {delivery}")
     lines += _shipping_lines(order)
     lines += [
         "",
         "Підтвердіть, будь ласка, що все вірно 🙏",
         ("Номер накладної з'явиться у вашому замовленні на Rozetka. Дякуємо!"
          if _is_rozetka(order) else "Після відправки надішлемо номер накладної. Дякуємо!"),
+    ]
+    return "\n".join(lines)
+
+
+def payment_requisites() -> str:
+    try:
+        from project.free_shipping import get_shop_settings
+
+        return (get_shop_settings().payment_requisites or "").strip()
+    except Exception:
+        logger.exception("cannot read payment requisites")
+        return ""
+
+
+def requisites_message(order, requisites: str | None = None) -> str:
+    """Text with the bank details for an order paid to our account."""
+    requisites = payment_requisites() if requisites is None else requisites
+    number = order.order_number or order.pk
+    name = (order.name or "").strip()
+    total = f"{float(order.total_price or 0):.0f} грн"
+    lines = [
+        f"{greeting(name)} 👋",
+        f"{_shop_intro(order)} Дякуємо за замовлення №{number} ✅",
+        "",
+        "💳 Реквізити для оплати:",
+        requisites,
+        "",
+        f"💰 Сума: {total}",
+        f"📝 Призначення платежу: Оплата за замовлення №{number}",
+        "",
+        "Після оплати надішліть, будь ласка, квитанцію або просто напишіть нам 🙏",
+        "Відправимо одразу, як побачимо оплату.",
     ]
     return "\n".join(lines)
 
@@ -419,14 +550,24 @@ def call_script(order, items=None, checks=None) -> str:
         pay = f"3. «Сума {total}, оплата при отриманні на пошті."
     elif order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
         pay = f"3. «Сума {total}. Бачимо, що оплата на Розетці ще не пройшла. Підкажіть, будь ласка, коли зможете оплатити?"
+    elif order.payment_type == Order.PAYMENT_PREPAY:
+        pay = (f"3. «Сума {total}, оплата на рахунок. Зараз надішлю реквізити повідомленням, "
+               "відправимо одразу, як побачимо оплату.")
     else:
         pay = f"3. «Сума {total}, оплату вже отримали, дякуємо."
-    pay += (" Доставка для вас безкоштовна.»" if _free_delivery(order)
-            else " Доставку Нова Пошта рахує окремо, за своїм тарифом.»")
+    via = carrier(order)
+    if _free_delivery(order):
+        pay += " Доставка для вас безкоштовна.»"
+    elif _is_rozetka(order) and via == ROZETKA_DELIVERY:
+        fee = _rozetka_delivery_buyer_fee(order)
+        pay += (" Доставка для вас безкоштовна.»" if fee == 0
+                else f" Доставка в магазин ROZETKA коштує {fee} грн, за умовами Rozetka.»")
+    else:
+        pay += f" Доставку {via} рахує окремо, за своїм тарифом.»"
     lines.append(pay)
-    delivery = _delivery_text(order)
+    delivery = _place_text(order)
     lines.append(
-        f"4. «Відправляємо на Нову Пошту: {delivery}. Правильно?»"
+        f"4. «Відправляємо {_CARRIER_TO.get(via, via)}: {delivery}. Правильно?»"
         if delivery
         else "4. «На яке відділення Нової Пошти відправити?» (адреси немає)"
     )
@@ -488,6 +629,10 @@ def order_keyboard(order, *, taken_by: str = "") -> dict:
     except Exception:
         logger.exception("rozetka take button failed for order %s", order.pk)
         take = None
+    if order.payment_type == "prepay":
+        rows.append([
+            {"text": "💳 Текст з реквізитами", "callback_data": f"{CB_REQUISITES}:{order.pk}"},
+        ])
     if take is not None:
         if taken_by and take["text"].startswith("🟢"):
             take = {**take, "text": f"🟢 В роботі: {taken_by}"[:60]}
@@ -567,7 +712,7 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
-    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE):
+    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES):
         from order.bot_status import handle_status_callback
 
         return handle_status_callback(callback)
@@ -598,6 +743,21 @@ def handle_order_callback(callback: dict) -> bool:
                 f"<pre>{_esc(customer_message(order, items))}</pre>"
             )
             markup = messenger_buttons(order)
+        elif action == CB_REQUISITES:
+            requisites = payment_requisites()
+            if requisites:
+                text = (
+                    "Скопіюйте і надішліть покупцю (натисніть на текст):\n"
+                    f"<pre>{_esc(requisites_message(order, requisites))}</pre>"
+                )
+                markup = messenger_buttons(order)
+            else:
+                text = (
+                    "Реквізити ще не заповнені. Адмінка → «Налаштування магазину» → "
+                    "«Реквізити для оплати на рахунок». На Rozetka можна натиснути "
+                    "«Надіслати реквізити» в самому замовленні."
+                )
+                markup = None
         else:
             text = _esc(call_script(order, items))
             markup = None

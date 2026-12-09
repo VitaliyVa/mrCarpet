@@ -170,6 +170,18 @@ def order_photos(order) -> list[tuple[str, str]]:
     return result
 
 
+def _media_bytes(name: str) -> bytes:
+    """Bytes of a media file from the public site (raises on any failure)."""
+    from urllib.parse import quote
+
+    base = getattr(django_settings, "SITE_URL", "https://mrcarpet24.com").rstrip("/")
+    media = (getattr(django_settings, "MEDIA_URL", "/media/") or "/media/").strip("/")
+    url = f"{base}/{media}/{quote(name.lstrip('/'))}"
+    response = requests.get(url, timeout=TELEGRAM_UPLOAD_TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return response.content
+
+
 def _photo_jpeg(name: str) -> bytes | None:
     """Storage file -> JPEG bytes Telegram accepts as a photo (webp, big png...)."""
     from io import BytesIO
@@ -178,8 +190,14 @@ def _photo_jpeg(name: str) -> bytes | None:
     from PIL import Image
 
     try:
-        with default_storage.open(name, "rb") as fh:
-            image = Image.open(fh)
+        try:
+            with default_storage.open(name, "rb") as fh:
+                image = Image.open(fh)
+                image.load()
+        except (FileNotFoundError, OSError):
+            # A process without the media volume (an older rozetka-poller
+            # container): take the same file from the public /media URL.
+            image = Image.open(BytesIO(_media_bytes(name)))
             image.load()
         if image.mode not in ("RGB", "L"):
             background = Image.new("RGB", image.size, (255, 255, 255))
@@ -353,20 +371,23 @@ def format_order_message(order, event="new"):
         warehouse = (getattr(order, "address", None) or "").strip()
         if warehouse and city_part and warehouse.casefold() == city_part.casefold():
             warehouse = ""
+    try:
+        from order.customer_contact import NOVA_POSHTA, carrier, delivery_payer_line
+
+        via = carrier(order)
+        payer_line = delivery_payer_line(order)
+    except Exception:
+        logger.exception("delivery payer line failed")
+        via, NOVA_POSHTA, payer_line = "НП", "НП", ""
+    branch_label = "Відділення НП" if via == NOVA_POSHTA else f"Відділення ({via})"
     lines.append(f"Місто: {_esc(city_part or '—')}")
     lines.append(
-        f"Відділення НП: {_esc(warehouse)}"
+        f"{_esc(branch_label)}: {_esc(warehouse)}"
         if warehouse
-        else "Відділення НП: ⚠️ не вказано"
+        else f"{_esc(branch_label)}: ⚠️ не вказано"
     )
-    if getattr(order, "free_shipping", False):
-        threshold = getattr(order, "free_shipping_threshold", None)
-        fs_label = (
-            f"🎁 Безкоштовна доставка (від {threshold} грн)"
-            if threshold
-            else "🎁 Безкоштовна доставка"
-        )
-        lines.append(_esc(fs_label))
+    if payer_line:
+        lines.append(_esc(payer_line))
     promo_label = getattr(order, "promocode_label", "") or ""
     if promo_label:
         lines.append(f"Промокод: {_esc(promo_label)}")

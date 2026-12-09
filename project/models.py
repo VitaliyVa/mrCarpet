@@ -454,6 +454,15 @@ class ShopSettings(models.Model):
         default=90,
         help_text="Показується як «Від X грн» і перекреслюється при безкоштовній доставці.",
     )
+    payment_requisites = models.TextField(
+        verbose_name="Реквізити для оплати на рахунок",
+        blank=True,
+        default="",
+        help_text=(
+            "Як їх побачить покупець, по рядку: отримувач (ФОП), IBAN, ІПН або ЄДРПОУ, банк. "
+            "Бот підставляє їх у кнопку «💳 Текст з реквізитами» разом із сумою і номером замовлення."
+        ),
+    )
     novelty_days = models.PositiveIntegerField(
         verbose_name="Новинка: днів від створення",
         default=90,
