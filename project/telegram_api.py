@@ -229,6 +229,41 @@ def send_photo(
     return payload
 
 
+def send_document(
+    blob: bytes,
+    *,
+    filename: str,
+    caption: str = "",
+    chat_id=None,
+    message_thread_id=None,
+    reply_to_message_id=None,
+    mime: str = "application/pdf",
+    token=None,
+):
+    """Upload a file (multipart), e.g. a shipping label PDF."""
+    token = token or get_bot_token()
+    if not token:
+        raise ValueError("Telegram bot_token empty")
+    settings = TelegramSettings.load()
+    chat_id = str(chat_id if chat_id is not None else settings.chat_id).strip()
+    data = {"chat_id": chat_id}
+    data.update(_thread_payload(message_thread_id))
+    if caption:
+        data["caption"] = caption[:1024]
+    if reply_to_message_id:
+        data["reply_to_message_id"] = reply_to_message_id
+    response = requests.post(
+        f"{TELEGRAM_API}/bot{token}/sendDocument",
+        data=data,
+        files={"document": (filename, blob, mime)},
+        timeout=TELEGRAM_UPLOAD_TIMEOUT_SECONDS,
+    )
+    payload = response.json() if response.content else {}
+    if not (response.ok and payload.get("ok")):
+        logger.warning("Telegram sendDocument failed: %s %s", response.status_code, payload)
+    return payload
+
+
 def send_media_group(
     photos: Sequence[tuple[str, bytes]],
     *,

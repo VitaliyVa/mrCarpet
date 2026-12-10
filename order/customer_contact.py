@@ -681,6 +681,15 @@ def order_keyboard(order, *, taken_by: str = "") -> dict:
             take = {**take, "text": f"🟢 В роботі: {taken_by}"[:60]}
         rows.append([take])
     rows.append([{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}])
+    try:
+        from order.bot_ttn import ttn_button
+
+        ttn = ttn_button(order)
+    except Exception:
+        logger.exception("ttn button failed for order %s", order.pk)
+        ttn = None
+    if ttn is not None:
+        rows.append([ttn])
     extra = []
     if order.payment_type == "prepay":
         extra.append({"text": "💳 Текст з реквізитами", "callback_data": f"{CB_REQUISITES}:{order.pk}"})
@@ -760,7 +769,9 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
-    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES, CB_WAIT):
+    from order.bot_ttn import ACTIONS as TTN_ACTIONS
+
+    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES, CB_WAIT, *TTN_ACTIONS):
         from order.bot_status import handle_status_callback
 
         return handle_status_callback(callback)
@@ -783,6 +794,11 @@ def handle_order_callback(callback: dict) -> bool:
             return True
         if action == CB_ROZETKA_TAKE:
             handle_rozetka_take(callback, order, chat_id)
+            return True
+        if action in TTN_ACTIONS:
+            from order.bot_ttn import handle as handle_ttn
+
+            handle_ttn(callback, order, chat_id, action)
             return True
         items = order_items(order)
         if action == CB_MESSAGE:

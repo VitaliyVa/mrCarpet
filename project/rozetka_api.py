@@ -169,6 +169,36 @@ class RozetkaClient:
             data = self._send(method, path, params=params, json=json)
         return data.get("content")
 
+    def request_file(self, method, path, *, params=None, json=None) -> bytes:
+        """Authorized call that answers with a file (PDF label), not JSON.
+        A JSON answer here is an error from Rozetka."""
+        if not self.token:
+            self.login()
+        for attempt in (1, 2):
+            try:
+                response = requests.request(
+                    method,
+                    f"{BASE_URL}{path}",
+                    params=params,
+                    json=json,
+                    headers={"Authorization": f"Bearer {self.token}", "Content-Language": "uk"},
+                    timeout=TIMEOUT_SECONDS,
+                )
+            except requests.RequestException as exc:
+                raise RozetkaError(f"{method} {path}: {exc}") from exc
+            kind = (response.headers.get("Content-Type") or "").lower()
+            if "json" not in kind and response.ok and response.content:
+                return response.content
+            try:
+                data = response.json()
+            except ValueError:
+                data = None
+            if attempt == 1 and _is_auth_failure(response.status_code, data):
+                self.login()
+                continue
+            raise RozetkaError(f"{method} {path}: HTTP {response.status_code} {_error_text(data)}")
+        raise RozetkaError(f"{method} {path}: no file")
+
     # --- orders -----------------------------------------------------------
 
     def search_orders(self, *, created_from: date | str | None = None, page: int = 1,
