@@ -201,6 +201,19 @@ class PaymentGateTests(_Rz, TestCase):
         self.assertEqual(push.label, "Очікує отримання оплати")
         self.assertIsNone(push_for_change(order, {"status": Order.STATUS_AWAITING_PAYMENT, "ttn": ""}))
 
+    def test_shipped_with_rozetka_delivery_ttn_pushes_nothing(self):
+        from order.bot_status import consequences
+        from project.rozetka_status import RZ_SHIPPED, push_for_change
+
+        order = self._rz(status=Order.STATUS_SHIPPED, ttn="RMP-541837986")
+        self.assertIsNone(push_for_change(order, {"status": Order.STATUS_PAID, "ttn": "RMP-541837986"}))
+        text = "\n".join(consequences(order, Order.STATUS_SHIPPED))
+        self.assertIn("ТТН уже є: RMP-541837986", text)
+        self.assertNotIn("14 цифр", text)
+        # Nova Poshta TTN still goes to Rozetka as before.
+        order.ttn = "20450012345678"
+        self.assertEqual(push_for_change(order, {"status": Order.STATUS_PAID, "ttn": ""}).status, RZ_SHIPPED)
+
 
     @patch("project.rozetka_status.schedule")
     @patch("project.telegram_api.answer_callback_query")

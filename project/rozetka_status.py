@@ -110,6 +110,11 @@ def is_rozetka(order) -> bool:
     return bool(order.source == Order.SOURCE_ROZETKA and order.rozetka_order_id)
 
 
+def is_rozetka_delivery_ttn(ttn: str | None) -> bool:
+    """TTN made by ROZETKA Delivery (e.g. RMP-541837986), not Nova Poshta."""
+    return (ttn or "").strip().upper().startswith("RMP-")
+
+
 def push_for_change(order, before: dict | None, cancel_reason: str = "") -> Push | None:
     """The Rozetka push an admin save calls for, or None.
 
@@ -131,6 +136,10 @@ def push_for_change(order, before: dict | None, cancel_reason: str = "") -> Push
     if status == Order.STATUS_SHIPPED and ttn and (
         old_status != Order.STATUS_SHIPPED or ttn != old_ttn
     ):
+        if is_rozetka_delivery_ttn(ttn):
+            # ROZETKA Delivery TTN: Rozetka moved the order to «Доставляється»
+            # itself when the TTN was made; pushing «Передано» would go backwards.
+            return None
         return Push(RZ_SHIPPED, ttn=ttn, our_status=status)
     if status == Order.STATUS_CANCELLED and old_status != Order.STATUS_CANCELLED:
         reason = str(cancel_reason or "").strip()

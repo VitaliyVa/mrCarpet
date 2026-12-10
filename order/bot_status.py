@@ -80,7 +80,7 @@ def consequences(order, status: str) -> list[str]:
     from order.models import Order
     from order.shipping import has_real_email
     from order.stock import returnable_units
-    from project.rozetka_status import is_rozetka
+    from project.rozetka_status import is_rozetka, is_rozetka_delivery_ttn
 
     rozetka = is_rozetka(order)
     cash = order.payment_type == Order.PAYMENT_CASH
@@ -96,6 +96,9 @@ def consequences(order, status: str) -> list[str]:
         if rozetka:
             lines.append("• Розетка отримає скасування з причиною, яку оберете")
         lines.append("• Покупцю нічого не надсилається")
+    elif status == Order.STATUS_SHIPPED and is_rozetka_delivery_ttn(order.ttn):
+        lines.append(f"• ТТН уже є: {order.ttn} (ROZETKA Delivery)")
+        lines.append("• Розетка сама веде посилку і повідомляє покупця, статус там не чіпаю")
     elif status == Order.STATUS_SHIPPED:
         lines.append("• Треба ТТН (14 цифр)")
         if rozetka:
@@ -276,6 +279,7 @@ def handle_status_callback(callback: dict) -> bool:
 
     from order.models import Order
     from project.telegram_api import answer_callback_query, edit_message_text, send_message
+    from project.rozetka_status import is_rozetka_delivery_ttn
 
     cq_id = callback.get("id")
     message = callback.get("message") or {}
@@ -308,7 +312,7 @@ def handle_status_callback(callback: dict) -> bool:
                 return True
             text, markup = preview(order, status)
             edit_message_text(chat_id, message_id, text, reply_markup=markup)
-            if status == Order.STATUS_SHIPPED:
+            if status == Order.STATUS_SHIPPED and not is_rozetka_delivery_ttn(order.ttn):
                 send_message(ttn_prompt(order), chat_id=chat_id, message_thread_id=thread_id,
                              reply_markup={"force_reply": True, "input_field_placeholder": "20450012345678"})
         elif action == "ordok":
