@@ -56,11 +56,13 @@ MESSAGE_MAX = 1024
 RZ_CONFIRMED = 2  # Комплектується. Дані підтверджені
 RZ_SHIPPED = 3  # Передано в службу доставки (ttn required)
 RZ_IN_PROGRESS = 26  # Опрацьовується менеджером
+RZ_AWAITING_PAYMENT = 55  # Очікує отримання оплати (оплата на рахунок)
 
 RZ_STATUS_NAMES = {
     RZ_CONFIRMED: "Комплектується. Дані підтверджені",
     RZ_SHIPPED: "Передано в службу доставки",
     RZ_IN_PROGRESS: "Опрацьовується менеджером",
+    RZ_AWAITING_PAYMENT: "Очікує отримання оплати",
     61: "Заплановано передачу перевізникові",
 }
 
@@ -124,6 +126,8 @@ def push_for_change(order, before: dict | None, cancel_reason: str = "") -> Push
 
     if status == Order.STATUS_PAID and old_status != Order.STATUS_PAID:
         return Push(RZ_CONFIRMED, our_status=status)
+    if status == Order.STATUS_AWAITING_PAYMENT and old_status != Order.STATUS_AWAITING_PAYMENT:
+        return Push(RZ_AWAITING_PAYMENT, our_status=status)
     if status == Order.STATUS_SHIPPED and ttn and (
         old_status != Order.STATUS_SHIPPED or ttn != old_ttn
     ):

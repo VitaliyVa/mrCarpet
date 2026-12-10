@@ -7,6 +7,7 @@ from django.test import TestCase
 
 from order.bot_ttn import CB_TTN, CB_TTN_GO, CB_TTN_LABEL, ttn_button
 from order.customer_contact import handle_order_callback, order_items, order_keyboard
+from order.models import Order
 from order.tests.test_rozetka_delivery_texts import NP_ADDRESS, _Rz
 from project import rozetka_delivery as rd
 from project.models import TelegramSettings
@@ -96,7 +97,7 @@ class BotTtnTests(_Rz, TestCase):
         return {"id": "1", "data": data, "message": {"message_id": 7, "chat": {"id": -100}}}
 
     def test_button_only_for_rozetka_delivery(self):
-        order = self._rz(size="0.6х1.0")
+        order = self._rz(size="0.6х1.0", status=Order.STATUS_PAID)
         self.assertEqual(ttn_button(order)["callback_data"], f"{CB_TTN}:{order.pk}")
         buttons = [b for row in order_keyboard(order)["inline_keyboard"] for b in row]
         self.assertTrue(any(b["text"].startswith("📦 Створити ТТН") for b in buttons))
@@ -106,7 +107,7 @@ class BotTtnTests(_Rz, TestCase):
         self.assertEqual(ttn_button(order)["callback_data"], f"{CB_TTN_LABEL}:{order.pk}")
 
     def test_parcel_from_real_item(self):
-        box = rd.parcel(order_items(self._rz(size="0.6х1.0")))
+        box = rd.parcel(order_items(self._rz(size="0.6х1.0", status=Order.STATUS_PAID)))
         self.assertEqual(box["length"], 63)
         self.assertLessEqual(box["weight"], 10)
 
@@ -120,7 +121,7 @@ class BotTtnTests(_Rz, TestCase):
         )
         client.request_file.return_value = b"%PDF-1.4"
         client_cls.return_value = client
-        order = self._rz(size="0.6х1.0")
+        order = self._rz(size="0.6х1.0", status=Order.STATUS_PAID)
 
         self.assertTrue(handle_order_callback(self._cb(f"{CB_TTN}:{order.pk}")))
         preview = send.call_args.args[0]
@@ -161,9 +162,41 @@ class BotTtnTests(_Rz, TestCase):
 
         client.request.side_effect = request
         client_cls.return_value = client
-        order = self._rz(size="0.6х1.0")
+        order = self._rz(size="0.6х1.0", status=Order.STATUS_PAID)
         handle_order_callback(self._cb(f"{CB_TTN_GO}:{order.pk}"))
         self.assertIn("Rozetka не створила ТТН", send.call_args.args[0])
         self.assertIn("1005", send.call_args.args[0])
         order.refresh_from_db()
         self.assertEqual(order.ttn, "")
+
+
+class PaymentGateTests(_Rz, TestCase):
+    def setUp(self):
+        cache.clear()
+        TelegramSettings.objects.update_or_create(
+            pk=1, defaults={"bot_token": "t", "chat_id": "-100", "is_enabled": True}
+        )
+
+    def test_unpaid_prepay_has_no_ttn_button(self):
+        order = self._rz(size="0.6х1.0", status=Order.STATUS_AWAITING_PAYMENT)
+        self.assertIsNone(ttn_button(order))
+        cash = self._rz(size="0.6х1.0", payment_type=Order.PAYMENT_CASH)
+        self.assertIsNotNone(ttn_button(cash))
+
+    @patch("project.telegram_api.answer_callback_query")
+    @patch("project.rozetka_api.RozetkaClient")
+    def test_unpaid_prepay_refuses_create(self, client_cls, answer):
+        order = self._rz(size="0.6х1.0")
+        handle_order_callback({"id": "1", "data": f"{CB_TTN_GO}:{order.pk}",
+                               "message": {"message_id": 7, "chat": {"id": -100}}})
+        client_cls.return_value.request.assert_not_called()
+        self.assertIn("Спершу оплата", answer.call_args.args[1])
+
+    def test_awaiting_payment_pushes_status_55(self):
+        from project.rozetka_status import RZ_AWAITING_PAYMENT, push_for_change
+
+        order = self._rz(status=Order.STATUS_AWAITING_PAYMENT)
+        push = push_for_change(order, {"status": Order.STATUS_NEW, "ttn": ""})
+        self.assertEqual(push.status, RZ_AWAITING_PAYMENT)
+        self.assertEqual(push.label, "Очікує отримання оплати")
+        self.assertIsNone(push_for_change(order, {"status": Order.STATUS_AWAITING_PAYMENT, "ttn": ""}))

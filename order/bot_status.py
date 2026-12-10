@@ -116,6 +116,10 @@ def consequences(order, status: str) -> list[str]:
                 if has_real_email(order)
                 else "• Через 10 днів дам сюди текст з проханням про відгук"
             )
+    elif status == Order.STATUS_AWAITING_PAYMENT:
+        if rozetka:
+            lines.append("• Розетка отримає «Очікує отримання оплати»")
+        lines.append("• Коли гроші прийдуть, поставте «Оплачено»: тоді можна створювати ТТН")
     elif status == Order.STATUS_PAID:
         if rozetka:
             lines.append("• Розетка отримає «Комплектується»")

@@ -30,8 +30,19 @@ def can_ship(order) -> bool:
     return bool(_is_rozetka(order) and carrier(order) == ROZETKA_DELIVERY)
 
 
+def waits_for_money(order) -> bool:
+    """Payment to our account: no TTN until the order is marked «Оплачено»."""
+    from order.models import Order
+
+    return order.payment_type == Order.PAYMENT_PREPAY and order.status not in (
+        Order.STATUS_PAID, Order.STATUS_SHIPPED, Order.STATUS_COMPLETED,
+    )
+
+
 def ttn_button(order) -> dict | None:
     if not can_ship(order):
+        return None
+    if waits_for_money(order) and not (order.ttn or "").strip():
         return None
     if (order.ttn or "").strip():
         return {"text": f"🖨 Етикетка ТТН {order.ttn.strip()}"[:60], "callback_data": f"{CB_TTN_LABEL}:{order.pk}"}
@@ -130,6 +141,12 @@ def handle(callback: dict, order, chat_id: str, action: str) -> None:
 
     if (order.ttn or "").strip():
         answer_callback_query(cq_id, f"ТТН уже є: {order.ttn}", show_alert=True)
+        return
+    if waits_for_money(order):
+        answer_callback_query(
+            cq_id, "Спершу оплата: коли гроші прийдуть, поставте статус «Оплачено» (🔄 Статус)",
+            show_alert=True,
+        )
         return
 
     if action == CB_TTN:
