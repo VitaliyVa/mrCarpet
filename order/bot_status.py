@@ -252,6 +252,22 @@ def _allowed(chat_id: str) -> bool:
     return bool(chat_id) and chat_id == str(TelegramSettings.load().chat_id or "").strip()
 
 
+def _after_keyboard(order) -> dict:
+    """Under the «status changed» message: 🔄 Статус, and the TTN button once
+    it makes sense (e.g. right after «Оплачено» for a ROZETKA Delivery order)."""
+    rows = [[{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}]]
+    try:
+        from order.bot_ttn import ttn_button
+
+        ttn = ttn_button(order)
+    except Exception:
+        logger.exception("ttn button failed for order %s", order.pk)
+        ttn = None
+    if ttn is not None:
+        rows.append([ttn])
+    return {"inline_keyboard": rows}
+
+
 def handle_status_callback(callback: dict) -> bool:
     data = callback.get("data") or ""
     parts = data.split(":")
@@ -307,8 +323,8 @@ def handle_status_callback(callback: dict) -> bool:
                 answer_callback_query(cq_id, "Спершу ТТН")
                 return True
             ok, result = apply_status(order.pk, status, cancel_reason=reason)
-            edit_message_text(chat_id, message_id, result,
-                              reply_markup={"inline_keyboard": [[{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}]]})
+            order.refresh_from_db()
+            edit_message_text(chat_id, message_id, result, reply_markup=_after_keyboard(order))
             if ok and status == Order.STATUS_SHIPPED:
                 order.refresh_from_db()
                 _after_shipped(order, chat_id, thread_id, message_id)

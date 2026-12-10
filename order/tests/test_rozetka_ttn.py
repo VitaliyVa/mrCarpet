@@ -200,3 +200,16 @@ class PaymentGateTests(_Rz, TestCase):
         self.assertEqual(push.status, RZ_AWAITING_PAYMENT)
         self.assertEqual(push.label, "Очікує отримання оплати")
         self.assertIsNone(push_for_change(order, {"status": Order.STATUS_AWAITING_PAYMENT, "ttn": ""}))
+
+
+    @patch("project.rozetka_status.schedule")
+    @patch("project.telegram_api.answer_callback_query")
+    @patch("project.telegram_api.edit_message_text")
+    def test_ttn_button_appears_after_paid_in_bot(self, edit, answer, schedule):
+        order = self._rz(size="0.6х1.0", status=Order.STATUS_AWAITING_PAYMENT)
+        handle_order_callback({"id": "1", "data": f"ordok:{order.pk}:p",
+                               "message": {"message_id": 9, "chat": {"id": -100}}})
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.STATUS_PAID)
+        buttons = [b for row in edit.call_args.kwargs["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertTrue(any(b["callback_data"] == f"{CB_TTN}:{order.pk}" for b in buttons), buttons)
