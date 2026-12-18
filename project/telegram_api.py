@@ -124,6 +124,15 @@ def edit_message_text(chat_id, message_id, text, *, reply_markup=None, token=Non
     return api_call("editMessageText", payload, token=token)
 
 
+def edit_message_caption(chat_id, message_id, caption, *, reply_markup=None, parse_mode=None, token=None):
+    payload = {"chat_id": chat_id, "message_id": message_id, "caption": caption[:1024]}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    return api_call("editMessageCaption", payload, token=token)
+
+
 def edit_reply_markup(chat_id, message_id, reply_markup, *, token=None):
     return api_call(
         "editMessageReplyMarkup",
@@ -227,6 +236,8 @@ def send_photo(
     message_thread_id=None,
     reply_to_message_id=None,
     token=None,
+    parse_mode=None,
+    reply_markup=None,
 ):
     """Upload a PNG/JPEG photo (multipart)."""
     token = token or get_bot_token()
@@ -239,6 +250,10 @@ def send_photo(
     data.update(_thread_payload(message_thread_id, chat_id))
     if caption:
         data["caption"] = caption[:1024]
+    if parse_mode:
+        data["parse_mode"] = parse_mode
+    if reply_markup is not None:
+        data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
     if reply_to_message_id:
         data["reply_to_message_id"] = reply_to_message_id
     files = {"photo": (filename, photo_bytes, "image/png")}

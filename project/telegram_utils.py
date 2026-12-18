@@ -152,14 +152,7 @@ def order_photos(order) -> list[tuple[str, str]]:
         if product is None or product.pk in seen:
             continue
         seen.add(product.pk)
-        name = ""
-        image = getattr(product, "image", None)
-        if image and image.name and not image.name.endswith("default.png"):
-            name = image.name
-        else:
-            extra = product.images.order_by("pk").first() if hasattr(product, "images") else None
-            if extra is not None and extra.image:
-                name = extra.image.name
+        name = product_photo_name(product)
         if not name:
             continue
         size = getattr(getattr(attr, "size", None), "title", "") or ""
@@ -168,6 +161,17 @@ def order_photos(order) -> list[tuple[str, str]]:
         if len(result) >= PHOTO_MAX_ITEMS:
             break
     return result
+
+
+def product_photo_name(product) -> str:
+    """Product.image, else the first gallery photo; '' for the placeholder."""
+    image = getattr(product, "image", None)
+    if image and image.name and not image.name.endswith("default.png"):
+        return image.name
+    extra = product.images.order_by("pk").first() if hasattr(product, "images") else None
+    if extra is not None and extra.image:
+        return extra.image.name
+    return ""
 
 
 def _media_bytes(name: str) -> bytes:
@@ -516,15 +520,13 @@ def notify_order(order, event="new"):
         if photos:
             extra["photos"] = photos
     if event in ("new", "paid") and order.pk:
-        # The shipping chat gets its card at the same moment (order/bot_shipping.py);
-        # the shop card's buttons are built after it, so they show «На відправці».
+        # The shipping chat gets its card at the same moment (order/bot_shipping.py).
         try:
             from order.bot_shipping import auto_send, shipping_chat
 
             if shipping_chat():
                 pk = order.pk
                 extra["before"] = lambda: auto_send(pk)
-                keyboard = lambda: _fresh_keyboard(pk)  # noqa: E731
         except Exception:
             logger.exception("shipping chat hook failed")
     send_telegram_message_async(html_text, parse_mode="HTML", reply_markup=keyboard, **extra)
@@ -536,14 +538,6 @@ def notify_order(order, event="new"):
         f"тел={order.phone or '—'} email={order.email or '—'} "
         f"сума={order.total_price} event={event}"
     )
-
-
-def _fresh_keyboard(order_pk):
-    from order.customer_contact import order_keyboard
-    from order.models import Order
-
-    order = Order.objects.filter(pk=order_pk).first()
-    return order_keyboard(order) if order else None
 
 
 def enqueue_order_telegram(order_id, event="new"):

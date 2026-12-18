@@ -59,7 +59,7 @@ class _ShipSetup(_Fixture):
 
     def _sent_card(self, **extra):
         order = self._order(**extra)
-        self.assertTrue(handle_order_callback(self._cq(f"ordsh:{order.pk}")))
+        self.assertTrue(bot_shipping.send_card(order)[0])
         order.refresh_from_db()
         return order
 
@@ -92,15 +92,10 @@ class ShippingChatTests(_ShipSetup, TestCase):
         self.assertIn("Не відправляти", bot_shipping.card_text(prepay))
         self.assertFalse(bot_shipping.send_card(prepay)[0])
 
-    def test_main_button_only_when_configured_and_open(self):
-        order = self._order()
-        self.assertIn("🚚 Передати на відправку",
-                      [b["text"] for b in self._buttons(order_keyboard(order))])
-        Order.objects.filter(pk=order.pk).update(status=Order.STATUS_SHIPPED)
-        order.refresh_from_db()
-        self.assertIsNone(bot_shipping.main_button(order))
-        TelegramSettings.objects.filter(pk=1).update(shipping_chat_id="")
-        self.assertIsNone(bot_shipping.main_button(self._order()))
+    def test_no_shipping_button_in_shop_chat(self):
+        texts = str(order_keyboard(self._order()))
+        self.assertNotIn("відправку", texts)
+        self.assertNotIn("ordsh", texts)
 
     # ------------------------------------------------------------ send ---
 
@@ -112,14 +107,17 @@ class ShippingChatTests(_ShipSetup, TestCase):
         self.assertIn("✍️ Ввести ТТН", [b["text"] for b in self._buttons(card["reply_markup"])])
         self.assertIsNotNone(order.shipping_message_id)
         self.assertIsNotNone(order.shipping_sent_at)
-        main = self.tg.of("editMessageReplyMarkup")[0]
-        self.assertIn("🚚 На відправці: Оля · оновити",
-                      [b["text"] for b in self._buttons(main["reply_markup"])])
-
-        handle_order_callback(self._cq(f"ordsh:{order.pk}"))
-        self.assertEqual(len(self.tg.of("editMessageText")), 1)  # card edited in place
-        self.assertIn("дані оновлено", self.tg.texts())
+        self.assertTrue(bot_shipping.send_card(order)[0])  # admin action again: edit, no copy
+        self.assertEqual(len(self.tg.of("editMessageText")), 1)
         self.assertEqual(len([p for p in self.tg.of("sendMessage") if "На відправку" in p["text"]]), 1)
+
+    def test_corrected_address_updates_card(self):
+        order = self._sent_card()
+        with self.captureOnCommitCallbacks(execute=True):
+            order.address = "Відділення №7: вул. Городоцька, 2"
+            order.save()
+        self.assertIn("Городоцька", self.tg.of("editMessageText")[-1]["text"])
+        self.assertIn("дані оновлено", self.tg.texts())
 
     def test_foreign_chat_refused(self):
         order = self._order()
@@ -175,7 +173,7 @@ class ShippingChatTests(_ShipSetup, TestCase):
     def test_untouched_card_not_edited(self):
         order = self._sent_card()
         with self.captureOnCommitCallbacks(execute=True):
-            order.name = "Таня"
+            order.message = "внутрішня примітка"
             order.save()
         self.assertEqual(self.tg.of("editMessageText"), [])
 
@@ -197,7 +195,7 @@ class ShippingChatTests(_ShipSetup, TestCase):
         self.assertIsNone(order.shipping_message_id)
         self.assertEqual(order.shipping_extra_ids, "")
         self.assertIsNotNone(order.shipping_sent_at)
-        self.assertEqual(bot_shipping.main_button(order)["text"], "🚚 Передати на відправку")
+        self.assertFalse(bot_shipping.auto_eligible(order))  # a deleted card does not come back by itself
 
     def test_old_card_shrinks_when_telegram_refuses(self):
         order = self._sent_card()
@@ -247,8 +245,6 @@ class AutoPostTests(_ShipSetup, TestCase):
         kwargs = self._notify(order)
         kwargs["before"]()  # what the background thread runs first
         self.assertEqual(len(self._ship_cards()), 1)
-        shop_buttons = [b["text"] for b in self._buttons(kwargs["reply_markup"]())]
-        self.assertIn("🚚 На відправці · оновити", shop_buttons)
         order.refresh_from_db()
         self.assertIsNotNone(order.shipping_message_id)
         self._notify(order, event="paid")["before"]()  # no second card
@@ -288,6 +284,84 @@ class AutoPostTests(_ShipSetup, TestCase):
         kwargs = self._notify(self._order())
         self.assertNotIn("before", kwargs)
         self.assertIsInstance(kwargs["reply_markup"], dict)
+
+
+@override_settings(SITE_URL="https://mrcarpet24.com")
+class PhotoCardTests(_ShipSetup, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.photo = patch("project.telegram_api.send_photo",
+                           return_value={"ok": True, "result": {"message_id": 41}})
+        self.album = patch("project.telegram_api.send_media_group",
+                           return_value={"ok": True, "result": [{"message_id": 31}, {"message_id": 32}]})
+        self.jpeg = patch("order.bot_shipping._jpeg", return_value=b"jpg")
+        self.send_photo = self.photo.start()
+        self.send_album = self.album.start()
+        self.jpeg.start()
+        for p in (self.photo, self.album, self.jpeg):
+            self.addCleanup(p.stop)
+
+    def test_one_rug_is_a_photo_with_the_card_as_caption(self):
+        order = self._order()
+        with patch("order.bot_shipping._photos", return_value=[("products/rug.webp", "x")]):
+            self.assertTrue(bot_shipping.send_card(order)[0])
+        kwargs = self.send_photo.call_args.kwargs
+        self.assertIn("💰 Накладений платіж", kwargs["caption"])
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertEqual(kwargs["chat_id"], str(SHIP))
+        self.assertIn("Видалити", str(kwargs["reply_markup"]))
+        order.refresh_from_db()
+        self.assertEqual(order.shipping_message_id, 41)
+        self.assertEqual(self.tg.of("sendMessage"), [])
+
+        # a photo has a caption, not text: the edit falls back to it
+        self.tg.fail.add("editMessageText")
+        self.tg.calls.clear()
+        real = self.tg.__call__
+
+        def no_text(method, payload=None, **kw):
+            if method == "editMessageText":
+                self.tg.calls.append((method, payload))
+                return {"ok": False, "description": "Bad Request: there is no text in the message to edit"}
+            return real(method, payload, **kw)
+
+        with patch("project.telegram_api.api_call", no_text), self.captureOnCommitCallbacks(execute=True):
+            bot_status.apply_status(order.pk, Order.STATUS_CANCELLED)
+        self.assertIn("СКАСОВАНО", self.tg.of("editMessageCaption")[-1]["caption"])
+
+    def test_several_rugs_album_then_card(self):
+        order = self._order()
+        photos = [("products/a.webp", "a"), ("products/b.webp", "b")]
+        with patch("order.bot_shipping._photos", return_value=photos):
+            self.assertTrue(bot_shipping.send_card(order)[0])
+        self.send_photo.assert_not_called()
+        self.assertEqual(self.send_album.call_args.kwargs["chat_id"], str(SHIP))
+        order.refresh_from_db()
+        self.assertEqual(order.shipping_extra_ids, "31,32")  # deleted with the card
+        self.assertIn("На відправку", self.tg.of("sendMessage")[0]["text"])
+
+    def test_photo_refused_falls_back_to_text(self):
+        self.send_photo.return_value = {"ok": False}
+        order = self._order()
+        with patch("order.bot_shipping._photos", return_value=[("products/rug.webp", "x")]):
+            self.assertTrue(bot_shipping.send_card(order)[0])
+        self.assertIn("На відправку", self.tg.of("sendMessage")[0]["text"])
+
+    def test_sample_card_only_in_shipping_chat(self):
+        order = self._order(stock=3)
+        product = order.cart.cart_products.first().product_attr.product
+        with patch("project.telegram_utils.product_photo_name", return_value="products/rug.webp"):
+            self.assertTrue(bot_shipping.handle_command(
+                {"message_id": 3, "chat": {"id": SHIP}, "text": "/test"}))
+        kwargs = self.send_photo.call_args.kwargs
+        self.assertEqual(kwargs["chat_id"], str(SHIP))
+        self.assertIn("№ТЕСТ", kwargs["caption"])
+        self.assertIn("ТЕСТОВЕ", kwargs["caption"])
+        self.assertIn(product.title, kwargs["caption"])
+        self.assertFalse([p for m, p in self.tg.calls if p.get("chat_id") == str(MAIN)])
+        self.assertEqual(Order.objects.count(), 1)  # nothing saved
+        handle_order_callback(self._cq("shdx:0", chat=SHIP, message_id=41))
+        self.assertEqual(self.tg.of("deleteMessage")[-1]["message_id"], 41)
 
 
 class ThreadFallbackTests(TestCase):

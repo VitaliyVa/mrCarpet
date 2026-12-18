@@ -50,23 +50,30 @@ def stamp_completed_at(sender, instance: Order, **kwargs):
         instance.completed_at = timezone.now()
 
 
+# What the shipping chat card shows besides status and TTN.
+SHIPPING_DETAILS = ("name", "surname", "phone", "city", "address", "total_price", "free_shipping")
+
+
 @receiver(pre_save, sender=Order)
 def remember_previous_status(sender, instance: Order, **kwargs):
     """Keep the status before this save for the post_save purchase check."""
     previous = None
     previous_ttn = ""
     previous_payment = None
+    details = None
     if instance.pk:
         row = (
             Order.objects.filter(pk=instance.pk)
-            .values_list("status", "ttn", "payment_type")
+            .values_list("status", "ttn", "payment_type", *SHIPPING_DETAILS)
             .first()
         )
         if row:
             previous, previous_ttn, previous_payment = row[0], row[1] or "", row[2]
+            details = tuple(row[3:])
     instance._status_before_save = previous
     instance._ttn_before_save = previous_ttn
     instance._payment_before_save = previous_payment
+    instance._shipping_details_before_save = details
 
 
 @receiver(post_save, sender=Order)
@@ -151,11 +158,14 @@ def sync_shipping_card(sender, instance: Order, created, **kwargs):
         return
     before = getattr(instance, "_status_before_save", None)
     before_ttn = getattr(instance, "_ttn_before_save", "")
-    if before == instance.status and before_ttn == (instance.ttn or ""):
+    before_details = getattr(instance, "_shipping_details_before_save", None)
+    details = tuple(getattr(instance, f) for f in SHIPPING_DETAILS)
+    details_changed = before_details is not None and before_details != details
+    if before == instance.status and before_ttn == (instance.ttn or "") and not details_changed:
         return
     from .bot_shipping import schedule_sync
 
-    schedule_sync(instance.pk, before)
+    schedule_sync(instance.pk, before, details_changed)
 
 
 @receiver(post_save, sender=Order)
