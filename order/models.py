@@ -232,6 +232,16 @@ class Order(AbstractCreatedUpdated):
         blank=True,
         editable=False,
     )
+    shipping_sent_at = models.DateTimeField(
+        verbose_name="Передано в чат відправок",
+        null=True,
+        blank=True,
+        editable=False,
+    )
+    shipping_message_id = models.BigIntegerField(null=True, blank=True, editable=False)
+    # Other bot messages about this order in the shipping chat (TTN prompt,
+    # confirmations, label): removed together with the card.
+    shipping_extra_ids = models.CharField(max_length=255, blank=True, default="", editable=False)
     np_status_code = models.CharField(
         verbose_name="Нова Пошта: код статусу", max_length=8, blank=True, default="", editable=False
     )

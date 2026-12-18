@@ -259,6 +259,24 @@ class TelegramSettings(models.Model):
             "Це НЕ адреса надсилання звітів — вона лишається в полі вище."
         ),
     )
+    shipping_chat_id = models.CharField(
+        verbose_name="Чат відправок: Chat ID",
+        max_length=64,
+        blank=True,
+        default="",
+        help_text=(
+            "Окрема група для того, хто відправляє посилки: тільки коротка картка "
+            "(кому, куди, що, накладений платіж) і введення ТТН. "
+            "Додайте бота в групу адміном і напишіть там /chatid. Порожньо = вимкнено."
+        ),
+    )
+    shipping_thread_id = models.CharField(
+        verbose_name="Чат відправок: Topic ID",
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Тільки якщо в групі відправок увімкнені топіки. /chatid покаже номер.",
+    )
     is_enabled = models.BooleanField(
         verbose_name="Увімкнено",
         default=False,
@@ -332,6 +350,10 @@ class TelegramSettings(models.Model):
     @property
     def is_configured(self) -> bool:
         return bool(self.is_enabled and self.bot_token.strip() and self.chat_id.strip())
+
+    @property
+    def shipping_ready(self) -> bool:
+        return bool(self.is_enabled and self.bot_token.strip() and self.shipping_chat_id.strip())
 
     @property
     def ai_ready(self) -> bool:

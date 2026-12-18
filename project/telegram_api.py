@@ -34,6 +34,17 @@ def api_call(method, payload=None, *, token=None, http="post"):
     return data
 
 
+def _default_thread(settings, chat_id, message_thread_id):
+    """The topic to post in. None means «the configured one», but only for the
+    main shop chat: another chat (the shipping group) has its own topics, and
+    the shop topic id there fails with «message thread not found»."""
+    if message_thread_id is not None:
+        return message_thread_id
+    if str(chat_id or "").strip() != str(settings.chat_id or "").strip():
+        return None
+    return (settings.message_thread_id or "").strip() or None
+
+
 def get_me(token=None):
     return api_call("getMe", http="get", token=token)
 
@@ -57,9 +68,7 @@ def send_message(
     }
     if parse_mode:
         payload["parse_mode"] = parse_mode
-    thread = message_thread_id
-    if thread is None:
-        thread = (settings.message_thread_id or "").strip() or None
+    thread = _default_thread(settings, chat_id, message_thread_id)
     if thread not in (None, ""):
         try:
             payload["message_thread_id"] = int(thread)
@@ -92,9 +101,7 @@ def send_chat_action(
     settings = TelegramSettings.load()
     chat_id = str(chat_id if chat_id is not None else settings.chat_id).strip()
     payload = {"chat_id": chat_id, "action": action}
-    thread = message_thread_id
-    if thread is None:
-        thread = (settings.message_thread_id or "").strip() or None
+    thread = _default_thread(settings, chat_id, message_thread_id)
     if thread not in (None, ""):
         try:
             payload["message_thread_id"] = int(thread)
@@ -103,16 +110,33 @@ def send_chat_action(
     return api_call("sendChatAction", payload, token=token)
 
 
-def edit_message_text(chat_id, message_id, text, *, reply_markup=None, token=None):
+def edit_message_text(chat_id, message_id, text, *, reply_markup=None, token=None, parse_mode=None):
     payload = {
         "chat_id": chat_id,
         "message_id": message_id,
         "text": text[:4000],
         "disable_web_page_preview": True,
     }
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
     return api_call("editMessageText", payload, token=token)
+
+
+def edit_reply_markup(chat_id, message_id, reply_markup, *, token=None):
+    return api_call(
+        "editMessageReplyMarkup",
+        {"chat_id": chat_id, "message_id": message_id, "reply_markup": reply_markup},
+        token=token,
+    )
+
+
+def delete_message(chat_id, message_id, *, token=None):
+    """True when gone. Telegram refuses messages older than ~48 h, and other
+    people's messages unless the bot is an admin with «Delete messages»."""
+    data = api_call("deleteMessage", {"chat_id": chat_id, "message_id": message_id}, token=token)
+    return bool(data.get("ok"))
 
 
 def answer_callback_query(callback_query_id, text="", *, show_alert=False, token=None):
@@ -181,11 +205,11 @@ def confirm_reject_keyboard(action_id: str):
     }
 
 
-def _thread_payload(message_thread_id=None):
+def _thread_payload(message_thread_id=None, chat_id=None):
     settings = TelegramSettings.load()
-    thread = message_thread_id
-    if thread is None:
-        thread = (settings.message_thread_id or "").strip() or None
+    if chat_id is None:
+        chat_id = settings.chat_id
+    thread = _default_thread(settings, chat_id, message_thread_id)
     if thread in (None, ""):
         return {}
     try:
@@ -212,7 +236,7 @@ def send_photo(
     chat_id = str(chat_id if chat_id is not None else settings.chat_id).strip()
     url = f"{TELEGRAM_API}/bot{token}/sendPhoto"
     data = {"chat_id": chat_id}
-    data.update(_thread_payload(message_thread_id))
+    data.update(_thread_payload(message_thread_id, chat_id))
     if caption:
         data["caption"] = caption[:1024]
     if reply_to_message_id:
@@ -247,7 +271,7 @@ def send_document(
     settings = TelegramSettings.load()
     chat_id = str(chat_id if chat_id is not None else settings.chat_id).strip()
     data = {"chat_id": chat_id}
-    data.update(_thread_payload(message_thread_id))
+    data.update(_thread_payload(message_thread_id, chat_id))
     if caption:
         data["caption"] = caption[:1024]
     if reply_to_message_id:
@@ -312,7 +336,7 @@ def send_media_group(
         "chat_id": chat_id,
         "media": json.dumps(media, ensure_ascii=False),
     }
-    data.update(_thread_payload(message_thread_id))
+    data.update(_thread_payload(message_thread_id, chat_id))
     if reply_to_message_id:
         data["reply_to_message_id"] = reply_to_message_id
 

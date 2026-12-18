@@ -13,6 +13,10 @@
 
 Налаштування (singleton): Admin → **Telegram settings** (`TelegramSettings`).
 
+**Чат відправок** (окрема група для того, хто везе посилки): `order/bot_shipping.py`, поля
+`shipping_chat_id` / `shipping_thread_id`. Коротка картка, «✍️ Ввести ТТН», «🗑 Видалити», `/clean`.
+`/chatid` у будь-якій групі з ботом показує її Chat ID / Topic ID.
+
 Важливі прапорці:
 
 - `is_enabled` + `bot_token` + `chat_id` — notify

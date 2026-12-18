@@ -255,6 +255,28 @@ def _allowed(chat_id: str) -> bool:
     return bool(chat_id) and chat_id == str(TelegramSettings.load().chat_id or "").strip()
 
 
+def _shipped_from_shipping_chat(order, message: dict) -> None:
+    """TTN typed in the shipping chat: tell the shop chat, where the buyer
+    texts and the email notice belong."""
+    from order.bot_shipping import remember
+    from project.models import TelegramSettings
+    from project.telegram_api import send_message
+
+    remember(order.pk, {"result": {"message_id": message.get("message_id")}})
+    who = str((message.get("from") or {}).get("first_name") or "").strip()
+    settings = TelegramSettings.load()
+    main_chat = str(settings.chat_id or "").strip()
+    if not main_chat:
+        return
+    send_message(
+        f"🚚 №{_esc(_number(order))} відправлено, ТТН <code>{_esc(order.ttn)}</code>"
+        + (f" (вніс(ла) {_esc(who)} у чаті відправок)" if who else " (з чату відправок)"),
+        chat_id=main_chat, parse_mode="HTML",
+        reply_markup={"inline_keyboard": [[{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}]]},
+    )
+    _after_shipped(order, main_chat, None, None)
+
+
 def _after_keyboard(order) -> dict:
     """Under the «status changed» message: 🔄 Статус, and the TTN button once
     it makes sense (e.g. right after «Оплачено» for a ROZETKA Delivery order)."""
@@ -352,14 +374,19 @@ def handle_ttn_reply(message: dict) -> bool:
     if not match:
         return False
 
+    from order.bot_shipping import is_shipping_chat, remember
+    from order.customer_contact import NOVA_POSHTA, carrier
     from order.models import Order
-    from order.shipping import normalize_ttn
+    from order.shipping import normalize_ttn_for
     from project.telegram_api import send_message
 
     chat_id = str((message.get("chat") or {}).get("id") or "")
     thread_id = message.get("message_thread_id")
     message_id = message.get("message_id")
-    if not _allowed(chat_id):
+    shipping_chat = is_shipping_chat(chat_id)
+    if shipping_chat:
+        thread_id = thread_id or ""  # never the shop chat's topic
+    elif not _allowed(chat_id):
         return True
     try:
         order = Order.objects.filter(pk=int(match.group(1))).first()
@@ -367,15 +394,30 @@ def handle_ttn_reply(message: dict) -> bool:
             send_message("Замовлення не знайдено", chat_id=chat_id, message_thread_id=thread_id,
                          reply_to_message_id=message_id)
             return True
-        ttn = normalize_ttn(message.get("text"))
+        ttn = normalize_ttn_for(order, message.get("text"))
         if not ttn:
-            send_message(
-                "Це не схоже на ТТН Нової Пошти: потрібно 14 цифр. "
-                "Надішліть ще раз відповіддю на повідомлення з проханням про ТТН.",
+            hint = (
+                "Це не схоже на ТТН Нової Пошти: потрібно 14 цифр."
+                if carrier(order) == NOVA_POSHTA
+                else f"Це не схоже на номер накладної {carrier(order)}."
+            )
+            data = send_message(
+                hint + " Надішліть ще раз відповіддю на повідомлення з проханням про ТТН.",
                 chat_id=chat_id, message_thread_id=thread_id, reply_to_message_id=message_id,
             )
+            if shipping_chat:
+                remember(order.pk, {"result": {"message_id": message_id}})
+                remember(order.pk, data)
             return True
         ok, result = apply_status(order.pk, Order.STATUS_SHIPPED, ttn=ttn)
+        if shipping_chat:
+            data = send_message(result, chat_id=chat_id, message_thread_id=thread_id,
+                                reply_to_message_id=message_id)
+            remember(order.pk, data)
+            if ok:
+                order.refresh_from_db()
+                _shipped_from_shipping_chat(order, message)
+            return True
         send_message(result, chat_id=chat_id, message_thread_id=thread_id,
                      reply_to_message_id=message_id,
                      reply_markup={"inline_keyboard": [[{"text": "🔄 Статус", "callback_data": f"ordst:{order.pk}"}]]})

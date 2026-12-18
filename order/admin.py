@@ -113,7 +113,7 @@ class OrderAdmin(admin.ModelAdmin):
         "city",
         "created",
     )
-    actions = ("export_ads_conversions", "confirm_on_rozetka", "resend_to_telegram")
+    actions = ("export_ads_conversions", "confirm_on_rozetka", "resend_to_telegram", "send_to_shipping_chat")
     search_fields = (
         "order_number",
         "name",
@@ -138,6 +138,7 @@ class OrderAdmin(admin.ModelAdmin):
         "np_checked_at",
         "np_arrived_at",
         "shipped_email_sent_at",
+        "shipping_sent_at",
         "stock_returned",
         "promocode_code",
         "promocode_discount",
@@ -198,6 +199,7 @@ class OrderAdmin(admin.ModelAdmin):
                     "np_checked_at",
                     "np_arrived_at",
                     "shipped_email_sent_at",
+                    "shipping_sent_at",
                     "stock_returned",
                     "message",
                     "free_shipping",
@@ -315,6 +317,22 @@ class OrderAdmin(admin.ModelAdmin):
             sent += 1 if ok else 0
         level = messages.SUCCESS if sent else messages.WARNING
         self.message_user(request, f"Надіслано в Telegram: {sent} з {min(queryset.count(), 20)}", level)
+
+    @admin.action(description="Передати в чат відправок (Telegram)")
+    def send_to_shipping_chat(self, request, queryset):
+        from .bot_shipping import send_card
+
+        sent, problems = 0, []
+        for order in queryset[:20]:
+            ok, result = send_card(order)
+            if ok:
+                sent += 1
+            else:
+                problems.append(f"№{order.order_number or order.pk}: {result}")
+        if sent:
+            self.message_user(request, f"Передано в чат відправок: {sent}", messages.SUCCESS)
+        if problems:
+            self.message_user(request, "Не передано. " + "; ".join(problems[:5]), messages.WARNING)
 
     @admin.action(description="Підтвердити на Rozetka (статус «Опрацьовується менеджером»)")
     def confirm_on_rozetka(self, request, queryset):

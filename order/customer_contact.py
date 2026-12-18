@@ -664,13 +664,22 @@ def rozetka_take_button(order) -> dict | None:
     return {"text": "✅ Взяти в роботу (Rozetka)", "callback_data": callback}
 
 
-def order_keyboard(order, *, taken_by: str = "") -> dict:
+def order_keyboard(order, *, taken_by: str = "", shipped_by: str = "") -> dict:
     rows = [
         [
             {"text": "✉️ Текст для месенджера", "callback_data": f"{CB_MESSAGE}:{order.pk}"},
             {"text": "📞 Сценарій дзвінка", "callback_data": f"{CB_CALL}:{order.pk}"},
         ],
     ]
+    try:
+        from order.bot_shipping import main_button
+
+        ship = main_button(order, shipped_by)
+    except Exception:
+        logger.exception("shipping button failed for order %s", order.pk)
+        ship = None
+    if ship is not None:
+        rows.append([ship])
     try:
         take = rozetka_take_button(order)
     except Exception:
@@ -769,9 +778,12 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
+    from order.bot_shipping import CB_SEND, handle_shipping_callback, is_shipping_chat
     from order.bot_ttn import ACTIONS as TTN_ACTIONS
 
-    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES, CB_WAIT, *TTN_ACTIONS):
+    if handle_shipping_callback(callback):
+        return True
+    if action not in (CB_MESSAGE, CB_CALL, CB_ROZETKA_TAKE, CB_REQUISITES, CB_WAIT, CB_SEND, *TTN_ACTIONS):
         from order.bot_status import handle_status_callback
 
         return handle_status_callback(callback)
@@ -785,7 +797,9 @@ def handle_order_callback(callback: dict) -> bool:
     chat_id = str((message.get("chat") or {}).get("id") or "")
     try:
         settings = TelegramSettings.load()
-        if not chat_id or chat_id != str(settings.chat_id or "").strip():
+        main = bool(chat_id) and chat_id == str(settings.chat_id or "").strip()
+        # ROZETKA Delivery TTN / label buttons also live on the shipping card.
+        if not main and not (action in TTN_ACTIONS and is_shipping_chat(chat_id)):
             answer_callback_query(cq_id, "Чужий чат", show_alert=True)
             return True
         order = Order.objects.filter(pk=int(raw_pk or 0)).first()
@@ -794,6 +808,11 @@ def handle_order_callback(callback: dict) -> bool:
             return True
         if action == CB_ROZETKA_TAKE:
             handle_rozetka_take(callback, order, chat_id)
+            return True
+        if action == CB_SEND:
+            from order.bot_shipping import handle_send
+
+            handle_send(callback, order, chat_id)
             return True
         if action in TTN_ACTIONS:
             from order.bot_ttn import handle as handle_ttn

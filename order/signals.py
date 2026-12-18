@@ -126,6 +126,20 @@ def move_stock_on_cancel(sender, instance: Order, created, **kwargs):
 
 
 @receiver(post_save, sender=Order)
+def sync_shipping_card(sender, instance: Order, created, **kwargs):
+    """The card in the shipping chat follows the status and the TTN."""
+    if created or kwargs.get("raw") or not instance.shipping_message_id:
+        return
+    before = getattr(instance, "_status_before_save", None)
+    before_ttn = getattr(instance, "_ttn_before_save", "")
+    if before == instance.status and before_ttn == (instance.ttn or ""):
+        return
+    from .bot_shipping import schedule_sync
+
+    schedule_sync(instance.pk, before)
+
+
+@receiver(post_save, sender=Order)
 def email_tracking_number(sender, instance: Order, created, **kwargs):
     """«Посилку відправлено, ТТН ...» once, when a site order is shipped with a TTN."""
     if kwargs.get("raw") or instance.status != Order.STATUS_SHIPPED:

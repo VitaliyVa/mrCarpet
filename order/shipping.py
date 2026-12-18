@@ -46,6 +46,21 @@ def normalize_ttn(raw: str | None) -> str:
     return digits if TTN_RE.match(digits) else ""
 
 
+OTHER_TTN_RE = re.compile(r"^[A-Z0-9-]{8,30}$")
+
+
+def normalize_ttn_for(order, raw: str | None) -> str:
+    """Nova Poshta: 14 digits. Meest, Ukrposhta, ROZETKA Delivery (Rozetka
+    orders carry the service in the address): their own formats, so letters,
+    digits and dashes, 8-30 long. '' when it does not look like a TTN."""
+    from order.customer_contact import NOVA_POSHTA, carrier
+
+    if carrier(order) == NOVA_POSHTA:
+        return normalize_ttn(raw)
+    text = re.sub(r"\s", "", raw or "").upper()
+    return text if OTHER_TTN_RE.match(text) else ""
+
+
 def tracking_url(ttn: str) -> str:
     return f"https://novaposhta.ua/tracking/?cargo_number={ttn}"
 

@@ -41,9 +41,12 @@ def telegram_webhook(request):
         if cq and handle_order_callback(cq):
             return JsonResponse({"ok": True, "handled": "order_callback"})
 
+        from order.bot_shipping import handle_command
         from order.bot_status import handle_ttn_reply
 
         msg = update.get("message") or {}
+        if (msg.get("text") or "").startswith("/") and handle_command(msg):
+            return JsonResponse({"ok": True, "handled": "command"})
         if msg.get("reply_to_message") and handle_ttn_reply(msg):
             return JsonResponse({"ok": True, "handled": "order_ttn"})
     except Exception:
