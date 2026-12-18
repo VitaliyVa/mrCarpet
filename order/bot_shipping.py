@@ -8,9 +8,10 @@ called from project.telegram_utils.notify_order); orders that wait for money
 come once a save makes them paid (order/signals.py). One rug: the card is the
 photo with the text as its caption; several rugs: an album, the card below.
 
+The chat is for information only: the one button is «🗑 Видалити».
+Statuses and TTNs are set in the shop chat or the admin, and the card follows.
+
 Shipping chat, under the card:
-  shtn:<pk>   «✍️ Ввести ТТН»: the same TTN prompt as the main chat; the reply
-              sets the TTN and «Відправлено» (order/bot_status.handle_ttn_reply)
   shdl:<pk>   «🗑 Видалити» -> shdy:<pk> yes / shdn:<pk> no
   shdx:0      «🗑 Видалити» under the /test card (no order behind it)
   /clean      removes the cards of shipped, completed and cancelled orders
@@ -34,12 +35,11 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-CB_TTN = "shtn"
 CB_DELETE = "shdl"
 CB_DELETE_YES = "shdy"
 CB_DELETE_NO = "shdn"
 CB_DELETE_TEST = "shdx"
-SHIP_ACTIONS = (CB_TTN, CB_DELETE, CB_DELETE_YES, CB_DELETE_NO, CB_DELETE_TEST)
+SHIP_ACTIONS = (CB_DELETE, CB_DELETE_YES, CB_DELETE_NO, CB_DELETE_TEST)
 EXTRA_IDS_MAX = 255
 CAPTION_MAX = 1024  # Telegram photo caption limit
 
@@ -106,7 +106,7 @@ def _payer_line(order) -> str:
     from order.customer_contact import ROZETKA_DELIVERY, carrier
 
     if carrier(order) == ROZETKA_DELIVERY:
-        return "🧾 Доставка ROZETKA Delivery: ТТН і етикетка кнопкою нижче"
+        return "🧾 Доставка ROZETKA Delivery: етикетку ТТН дадуть з основного чату"
     if getattr(order, "rozetka_smart", None) is True:
         return "🧾 Доставку платить: третя особа (Rozetka Smart)"
     if order.free_shipping:
@@ -165,20 +165,7 @@ def card_text(order, items=None, number: str | None = None) -> str:
 
 
 def card_keyboard(order) -> dict:
-    from order.bot_ttn import can_ship, ttn_button
-    from order.models import Order
-
-    rows = []
-    active = order.status not in (Order.STATUS_CANCELLED, Order.STATUS_SHIPPED, Order.STATUS_COMPLETED)
-    if order.status != Order.STATUS_CANCELLED:
-        if can_ship(order):  # ROZETKA Delivery: create the TTN / print the label here
-            button = ttn_button(order)
-            if button is not None:
-                rows.append([button])
-        elif active and not unpaid(order):
-            rows.append([{"text": "✍️ Ввести ТТН", "callback_data": f"{CB_TTN}:{order.pk}"}])
-    rows.append([{"text": "🗑 Видалити", "callback_data": f"{CB_DELETE}:{order.pk}"}])
-    return {"inline_keyboard": rows}
+    return {"inline_keyboard": [[{"text": "🗑 Видалити", "callback_data": f"{CB_DELETE}:{order.pk}"}]]}
 
 
 # -------------------------------------------------------------- photos ---
@@ -263,11 +250,6 @@ def remember(order_pk: int, data) -> None:
         ids = ids[1:]
         value = ",".join(str(i) for i in ids)
     Order.objects.filter(pk=order_pk).update(shipping_extra_ids=value)
-
-
-def remember_if_shipping(order, chat_id, data) -> None:
-    if is_shipping_chat(chat_id):
-        remember(order.pk, data)
 
 
 def _send(text, *, markup=None, reply_to=None):
@@ -512,10 +494,7 @@ def send_test_card() -> tuple[bool, str]:
         source=Order.SOURCE_SITE, is_test=True, message="Це тестова картка, нічого не відправляти",
     )
     text = card_text(order, items=items, number="ТЕСТ")
-    markup = {"inline_keyboard": [
-        [{"text": "✍️ Ввести ТТН", "callback_data": f"{CB_DELETE_TEST}:ttn"}],
-        [{"text": "🗑 Видалити", "callback_data": f"{CB_DELETE_TEST}:0"}],
-    ]}
+    markup = {"inline_keyboard": [[{"text": "🗑 Видалити", "callback_data": f"{CB_DELETE_TEST}:0"}]]}
     message_id = _post(text, markup, [(photo, "")], None)
     return (True, "Тестову картку надіслано") if message_id else (False, "Telegram не прийняв картку")
 
@@ -530,9 +509,8 @@ def handle_shipping_callback(callback: dict) -> bool:
     if action not in SHIP_ACTIONS:
         return False
 
-    from order.bot_status import ttn_prompt
     from order.models import Order
-    from project.telegram_api import answer_callback_query, edit_reply_markup, send_message
+    from project.telegram_api import answer_callback_query, edit_reply_markup
 
     cq_id = callback.get("id")
     message = callback.get("message") or {}
@@ -543,28 +521,19 @@ def handle_shipping_callback(callback: dict) -> bool:
             answer_callback_query(cq_id, "Чужий чат", show_alert=True)
             return True
         if action == CB_DELETE_TEST:
-            if raw_pk == "ttn":
-                answer_callback_query(cq_id, "Тут з'явиться прохання ввести номер накладної. "
-                                             "У тестовій картці це не працює.", show_alert=True)
-            else:
-                _delete_or_shrink(chat_id, message_id, "🗑 Тестову картку прибрано")
-                answer_callback_query(cq_id, "Видалено")
+            if raw_pk != "0":  # the old «Ввести ТТН» on the first sample card
+                edit_reply_markup(chat_id, message_id, {"inline_keyboard": [[
+                    {"text": "🗑 Видалити", "callback_data": f"{CB_DELETE_TEST}:0"}]]})
+                answer_callback_query(cq_id, "Цієї кнопки більше немає: чат тільки для інформації")
+                return True
+            _delete_or_shrink(chat_id, message_id, "🗑 Тестову картку прибрано")
+            answer_callback_query(cq_id, "Видалено")
             return True
         order = Order.objects.filter(pk=int(raw_pk or 0)).first()
         if order is None:
             answer_callback_query(cq_id, "Замовлення не знайдено", show_alert=True)
             return True
-        if action == CB_TTN:
-            if order.status == Order.STATUS_CANCELLED:
-                answer_callback_query(cq_id, "Замовлення скасоване, не відправляйте", show_alert=True)
-                return True
-            remember(order.pk, send_message(
-                ttn_prompt(order), chat_id=chat_id,
-                message_thread_id=message.get("message_thread_id") or "",
-                reply_markup={"force_reply": True, "input_field_placeholder": "Номер накладної"},
-            ))
-            answer_callback_query(cq_id)
-        elif action == CB_DELETE:
+        if action == CB_DELETE:
             sure = "🗑 Так, видалити"
             if order.status not in (Order.STATUS_SHIPPED, Order.STATUS_COMPLETED, Order.STATUS_CANCELLED):
                 sure = "🗑 Так (ще НЕ відправлено)"

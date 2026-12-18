@@ -104,7 +104,7 @@ class ShippingChatTests(_ShipSetup, TestCase):
         card = self.tg.of("sendMessage")[0]
         self.assertEqual(card["chat_id"], str(SHIP))
         self.assertNotIn("message_thread_id", card)  # the shop topic 5 is not used there
-        self.assertIn("✍️ Ввести ТТН", [b["text"] for b in self._buttons(card["reply_markup"])])
+        self.assertEqual([b["text"] for b in self._buttons(card["reply_markup"])], ["🗑 Видалити"])
         self.assertIsNotNone(order.shipping_message_id)
         self.assertIsNotNone(order.shipping_sent_at)
         self.assertTrue(bot_shipping.send_card(order)[0])  # admin action again: edit, no copy
@@ -121,7 +121,7 @@ class ShippingChatTests(_ShipSetup, TestCase):
 
     def test_foreign_chat_refused(self):
         order = self._order()
-        handle_order_callback(self._cq(f"shtn:{order.pk}", chat=-999))
+        handle_order_callback(self._cq(f"shdl:{order.pk}", chat=-999))
         self.assertIn("Чужий чат", self.tg.of("answerCallbackQuery")[-1]["text"])
         handle_order_callback(self._cq(f"ordtx:{order.pk}", chat=SHIP))  # shop buttons stay in the shop chat
         self.assertIn("Чужий чат", self.tg.of("answerCallbackQuery")[-1]["text"])
@@ -129,25 +129,23 @@ class ShippingChatTests(_ShipSetup, TestCase):
     # ------------------------------------------------------------- TTN ---
 
     @patch("order.shipping.enqueue_shipped_email")
-    def test_ttn_from_shipping_chat(self, _email):
+    def test_shipped_in_shop_chat_marks_card(self, _email):
         order = self._sent_card()
-        handle_order_callback(self._cq(f"shtn:{order.pk}", chat=SHIP, message_id=order.shipping_message_id))
-        prompt = self.tg.of("sendMessage")[-1]
-        self.assertEqual(prompt["chat_id"], str(SHIP))
-        self.assertIn(bot_status.TTN_PROMPT, prompt["text"])
-        reply = {"message_id": 900, "chat": {"id": SHIP}, "text": "2045 0012 3456 78",
-                 "from": {"first_name": "Петро"}, "reply_to_message": {"text": prompt["text"]}}
         with self.captureOnCommitCallbacks(execute=True):
-            self.assertTrue(bot_status.handle_ttn_reply(reply))
-        order.refresh_from_db()
-        self.assertEqual((order.status, order.ttn), (Order.STATUS_SHIPPED, "20450012345678"))
-        to_main = [p for p in self.tg.of("sendMessage") if p["chat_id"] == str(MAIN)]
-        self.assertTrue(any("відправлено, ТТН" in p["text"] and "Петро" in p["text"] for p in to_main))
-        self.assertTrue(any("<pre>" in p["text"] for p in to_main))  # Viber text goes to the shop chat
+            ok, _ = bot_status.apply_status(order.pk, Order.STATUS_SHIPPED, ttn="20450012345678")
+        self.assertTrue(ok)
         edited = self.tg.of("editMessageText")[-1]
         self.assertIn("✅ Відправлено", edited["text"])
-        self.assertNotIn("Ввести ТТН", str(edited["reply_markup"]))
-        self.assertIn("900", order.shipping_extra_ids)
+        self.assertIn("20450012345678", edited["text"])
+        self.assertEqual([b["text"] for b in self._buttons(edited["reply_markup"])], ["🗑 Видалити"])
+
+    def test_rozetka_delivery_card_has_no_action_buttons(self):
+        order = self._order(source=Order.SOURCE_ROZETKA, rozetka_order_id=12,
+                            payment_type=Order.PAYMENT_ROZETKA,
+                            address="ROZETKA Delivery, магазин №5: вул. Хрещатик, 1")
+        self.assertEqual(bot_shipping.card_keyboard(order),
+                         {"inline_keyboard": [[{"text": "🗑 Видалити", "callback_data": f"shdl:{order.pk}"}]]})
+        self.assertIn("етикетку ТТН дадуть з основного чату", bot_shipping.card_text(order))
 
     def test_ttn_formats(self):
         np = self._order()
@@ -373,3 +371,12 @@ class ThreadFallbackTests(TestCase):
         self.assertIsNone(_default_thread(settings, "-200", None))
         self.assertEqual(_default_thread(settings, "-200", 9), 9)
         self.assertEqual(_default_thread(settings, "-100", ""), "")
+
+
+@override_settings(SITE_URL="https://mrcarpet24.com")
+class OldSampleCardTests(_ShipSetup, TestCase):
+    def test_old_ttn_button_only_hides_itself(self):
+        handle_order_callback(self._cq("shdx:ttn", chat=SHIP, message_id=50))
+        self.assertEqual(self.tg.of("deleteMessage"), [])
+        markup = self.tg.of("editMessageReplyMarkup")[-1]["reply_markup"]
+        self.assertEqual([b["text"] for b in self._buttons(markup)], ["🗑 Видалити"])

@@ -82,10 +82,10 @@ def preview_text(order, info: dict, box: dict, branch) -> str:
     return "\n".join(lines)
 
 
-def _reply(text, message, chat_id, markup=None, order=None):
+def _reply(text, message, chat_id, markup=None):
     from project.telegram_api import send_message
 
-    data = send_message(
+    return send_message(
         text,
         chat_id=chat_id,
         message_thread_id=message.get("message_thread_id"),
@@ -93,19 +93,6 @@ def _reply(text, message, chat_id, markup=None, order=None):
         reply_markup=markup,
         parse_mode="HTML",
     )
-    if order is not None:
-        _remember(order, chat_id, data)
-    return data
-
-
-def _remember(order, chat_id, data) -> None:
-    """In the shipping chat, these go away together with the card."""
-    try:
-        from order.bot_shipping import remember_if_shipping
-
-        remember_if_shipping(order, chat_id, data)
-    except Exception:
-        logger.exception("shipping chat remember failed")
 
 
 def _send_label(client, order, message, chat_id) -> bool:
@@ -120,7 +107,7 @@ def _send_label(client, order, message, chat_id) -> bool:
         _reply(
             f"🖨 Етикетку ТТН {_esc(ttn)} не вдалося отримати: {_esc(exc)}\n"
             "Її можна роздрукувати в кабінеті: Модулі → ROZETKA Delivery → Список ТТН.",
-            message, chat_id, order=order,
+            message, chat_id,
         )
         return False
     result = send_document(
@@ -132,7 +119,6 @@ def _send_label(client, order, message, chat_id) -> bool:
         message_thread_id=message.get("message_thread_id"),
         reply_to_message_id=message.get("message_id"),
     )
-    _remember(order, chat_id, result)
     return bool(result.get("ok"))
 
 
@@ -168,12 +154,12 @@ def handle(callback: dict, order, chat_id: str, action: str) -> None:
         try:
             info, box, branch = _plan(order, client)
         except Exception as exc:
-            _reply(f"📦 ТТН зараз не створити: {_esc(exc)}", message, chat_id, order=order)
+            _reply(f"📦 ТТН зараз не створити: {_esc(exc)}", message, chat_id)
             return
         markup = {"inline_keyboard": [[
             {"text": "✅ Так, створити ТТН", "callback_data": f"{CB_TTN_GO}:{order.pk}"},
         ]]}
-        _reply(preview_text(order, info, box, branch), message, chat_id, markup, order=order)
+        _reply(preview_text(order, info, box, branch), message, chat_id, markup)
         return
 
     # CB_TTN_GO: one creation at a time per order, even on a double tap.
@@ -191,7 +177,7 @@ def handle(callback: dict, order, chat_id: str, action: str) -> None:
         _reply(
             f"❌ Rozetka не створила ТТН: {_esc(exc)}\n"
             "Можна створити в кабінеті: Модулі → ROZETKA Delivery → Створення ТТН.",
-            message, chat_id, order=order,
+            message, chat_id,
         )
         cache.delete(lock)
         return
@@ -201,6 +187,6 @@ def handle(callback: dict, order, chat_id: str, action: str) -> None:
         f"✅ ТТН створено: <code>{_esc(ttn)}</code>\n"
         f"Замовлення №{_esc(order.rozetka_order_id)}, {box['weight']:g} кг, "
         f"{box['length']}x{box['width']}x{box['height']} см. Етикетка нижче.",
-        message, chat_id, order=order,
+        message, chat_id,
     )
     _send_label(client, order, message, chat_id)

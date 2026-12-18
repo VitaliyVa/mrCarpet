@@ -769,7 +769,7 @@ def handle_order_callback(callback: dict) -> bool:
     """True when the callback is one of our order buttons (handled)."""
     data = callback.get("data") or ""
     action, _, raw_pk = data.partition(":")
-    from order.bot_shipping import handle_shipping_callback, is_shipping_chat
+    from order.bot_shipping import handle_shipping_callback
     from order.bot_ttn import ACTIONS as TTN_ACTIONS
 
     if handle_shipping_callback(callback):
@@ -788,9 +788,7 @@ def handle_order_callback(callback: dict) -> bool:
     chat_id = str((message.get("chat") or {}).get("id") or "")
     try:
         settings = TelegramSettings.load()
-        main = bool(chat_id) and chat_id == str(settings.chat_id or "").strip()
-        # ROZETKA Delivery TTN / label buttons also live on the shipping card.
-        if not main and not (action in TTN_ACTIONS and is_shipping_chat(chat_id)):
+        if not chat_id or chat_id != str(settings.chat_id or "").strip():
             answer_callback_query(cq_id, "Чужий чат", show_alert=True)
             return True
         order = Order.objects.filter(pk=int(raw_pk or 0)).first()
