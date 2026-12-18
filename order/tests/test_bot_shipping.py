@@ -117,7 +117,28 @@ class ShippingChatTests(_ShipSetup, TestCase):
             order.address = "Відділення №7: вул. Городоцька, 2"
             order.save()
         self.assertIn("Городоцька", self.tg.of("editMessageText")[-1]["text"])
-        self.assertIn("дані оновлено", self.tg.texts())
+        self.assertEqual(len(self.tg.of("sendMessage")), 1)  # only the card itself: edited quietly
+
+    def test_card_deleted_by_hand_is_forgotten(self):
+        order = self._sent_card()
+        Order.objects.filter(pk=order.pk).update(shipping_extra_ids="801")
+        real = self.tg.__call__
+
+        def gone(method, payload=None, **kw):
+            if method in ("editMessageText", "editMessageCaption"):
+                self.tg.calls.append((method, payload))
+                return {"ok": False, "description": "Bad Request: message to edit not found"}
+            return real(method, payload, **kw)
+
+        with patch("project.telegram_api.api_call", gone), self.captureOnCommitCallbacks(execute=True):
+            bot_status.apply_status(order.pk, Order.STATUS_CANCELLED)
+        self.assertEqual(len(self.tg.of("sendMessage")), 1)  # no «СКАСОВАНО» for a card nobody sees
+        self.assertIn(801, {p["message_id"] for p in self.tg.of("deleteMessage")})
+        order.refresh_from_db()
+        self.assertIsNone(order.shipping_message_id)
+        with self.captureOnCommitCallbacks(execute=True):
+            bot_status.apply_status(order.pk, Order.STATUS_NEW)
+        self.assertEqual(len(self.tg.of("sendMessage")), 1)
 
     def test_foreign_chat_refused(self):
         order = self._order()
@@ -164,9 +185,11 @@ class ShippingChatTests(_ShipSetup, TestCase):
         self.assertTrue(ok)
         self.assertIn("СКАСОВАНО, НЕ ВІДПРАВЛЯТИ", self.tg.of("editMessageText")[-1]["text"])
         self.assertIn("Не відправляйте!", self.tg.texts())
+        sent = len(self.tg.of("sendMessage"))
         with self.captureOnCommitCallbacks(execute=True):
             bot_status.apply_status(order.pk, Order.STATUS_NEW)
-        self.assertIn("знову актуальне", self.tg.texts())
+        self.assertIn("🚚 На відправку", self.tg.of("editMessageText")[-1]["text"])
+        self.assertEqual(len(self.tg.of("sendMessage")), sent)  # back to normal quietly
 
     def test_untouched_card_not_edited(self):
         order = self._sent_card()
@@ -207,7 +230,8 @@ class ShippingChatTests(_ShipSetup, TestCase):
         Order.objects.filter(pk=done.pk).update(status=Order.STATUS_CANCELLED)
         self.assertTrue(bot_shipping.handle_command(
             {"message_id": 1, "chat": {"id": SHIP}, "text": "/clean@mrcarpet_bot"}))
-        self.assertIn("Прибрано карток: 1", self.tg.texts())
+        self.assertNotIn("Прибрано", self.tg.texts())  # quiet
+        self.assertIn(1, {p["message_id"] for p in self.tg.of("deleteMessage")})  # the /clean itself
         live.refresh_from_db()
         done.refresh_from_db()
         self.assertIsNotNone(live.shipping_message_id)

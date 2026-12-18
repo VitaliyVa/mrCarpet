@@ -20,8 +20,9 @@ Any chat:
   /chatid     the chat and topic id, to paste into the admin
 
 The card follows the order: cancelled -> «НЕ ВІДПРАВЛЯТИ» plus a reply (an
-edit alone does not ping anyone), shipped -> TTN shown, buttons gone, a
-corrected address / phone / name / sum -> edited plus «✏️ дані оновлено».
+edit alone does not ping anyone), shipped -> «✅ Відправлено» with the TTN, a
+corrected address / phone / name / sum -> edited quietly. Nothing else
+is posted: no notes, no command replies.
 """
 
 from __future__ import annotations
@@ -270,17 +271,28 @@ def _no_text(data) -> bool:
     return "no text in the message" in str((data or {}).get("description", "")).lower()
 
 
-def _edit(chat, message_id, text, markup) -> bool:
-    """Edit a card, text or photo caption (a photo card has no text)."""
+EDIT_OK, EDIT_GONE, EDIT_FAILED = "ok", "gone", "failed"
+# Telegram's words for a message somebody deleted by hand.
+_GONE_ERRORS = ("message to edit not found", "message_id_invalid", "message not found")
+
+
+def _edit(chat, message_id, text, markup) -> str:
+    """Edit a card, text or photo caption (a photo card has no text).
+    Returns EDIT_OK, EDIT_GONE (deleted in Telegram) or EDIT_FAILED."""
     from project.telegram_api import edit_message_caption, edit_message_text
 
     data = edit_message_text(chat, message_id, text, reply_markup=markup, parse_mode="HTML")
     if _no_text(data):
         data = edit_message_caption(chat, message_id, text[:CAPTION_MAX], reply_markup=markup, parse_mode="HTML")
-    return bool(data.get("ok")) or "not modified" in str(data.get("description", "")).lower()
+    error = str((data or {}).get("description", "")).lower()
+    if data.get("ok") or "not modified" in error:
+        return EDIT_OK
+    if any(word in error for word in _GONE_ERRORS):
+        return EDIT_GONE
+    return EDIT_FAILED
 
 
-def _edit_card(order) -> bool:
+def _edit_card(order) -> str:
     chat, _thread = shipping_chat()
     return _edit(chat, order.shipping_message_id, card_text(order), card_keyboard(order))
 
@@ -300,7 +312,7 @@ def send_card(order) -> tuple[bool, str]:
         return False, "Вже відправлено"
     if unpaid(order):
         return False, "Спершу оплата: коли гроші прийдуть, поставте «Оплачено»"
-    if order.shipping_message_id and _edit_card(order):
+    if order.shipping_message_id and _edit_card(order) == EDIT_OK:
         return True, "Оновлено в чаті відправок"
     message_id = _post(card_text(order), card_keyboard(order), _photos(order), order.pk)
     if not message_id:
@@ -379,23 +391,23 @@ def schedule_sync(order_pk: int, before_status: str | None, details_changed: boo
 
 
 def sync_card(order_pk: int, before_status: str | None, details_changed: bool = False) -> None:
-    """Status, TTN or parcel details changed anywhere (admin, bot, Nova Poshta, Rozetka)."""
+    """Status, TTN or parcel details changed anywhere (admin, bot, Nova Poshta, Rozetka).
+
+    The card is edited quietly. The one extra message is a cancellation: an
+    edit pings nobody, and a cancelled parcel must not leave. A card someone
+    deleted by hand in Telegram means «done with it»: forgotten, nothing sent.
+    """
     from order.models import Order
 
     order = Order.objects.filter(pk=order_pk).first()
     if order is None or not order.shipping_message_id or not shipping_chat():
         return
-    _edit_card(order)
-    number = _esc(_number(order))
-    if order.status == Order.STATUS_CANCELLED and before_status != Order.STATUS_CANCELLED:
-        note = f"❌ №{number} СКАСОВАНО. Не відправляйте!"
-    elif before_status == Order.STATUS_CANCELLED and order.status != Order.STATUS_CANCELLED:
-        note = f"↩️ №{number} знову актуальне, можна відправляти"
-    elif details_changed and order.status not in (Order.STATUS_CANCELLED, Order.STATUS_COMPLETED):
-        note = f"✏️ №{number}: дані оновлено, дивіться картку"
-    else:
+    if _edit_card(order) == EDIT_GONE:
+        delete_card(order)  # its leftovers (photos, notes) go too
         return
-    remember(order.pk, _send(note, reply_to=order.shipping_message_id))
+    if order.status == Order.STATUS_CANCELLED and before_status != Order.STATUS_CANCELLED:
+        note = f"❌ №{_esc(_number(order))} СКАСОВАНО. Не відправляйте!"
+        remember(order.pk, _send(note, reply_to=order.shipping_message_id))
 
 
 # -------------------------------------------------------------- deleting ---
@@ -407,7 +419,7 @@ def _delete_or_shrink(chat, message_id, line: str) -> bool:
 
     if delete_message(chat, message_id):
         return True
-    _edit(chat, message_id, line, {"inline_keyboard": []})
+    _edit(chat, message_id, line, {"inline_keyboard": []})  # gone already: nothing to do
     return False
 
 
@@ -583,10 +595,5 @@ def handle_command(message: dict) -> bool:
         if not ok:
             send_message(f"🧪 {result}", chat_id=chat_id, message_thread_id=thread or "")
         return True
-    count = clean_chat()
-    send_message(
-        f"🧹 Прибрано карток: {count} (відправлені і скасовані)" if count
-        else "🧹 Прибирати нічого: відправлених і скасованих карток немає",
-        chat_id=chat_id, message_thread_id=thread or "",
-    )
+    clean_chat()  # quietly: the chat is not for bot chatter
     return True
