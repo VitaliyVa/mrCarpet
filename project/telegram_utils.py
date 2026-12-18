@@ -259,20 +259,29 @@ def send_order_photos(photos: list[tuple[str, str]]) -> bool:
     return False
 
 
-def send_telegram_message_async(text, parse_mode=None, reply_markup=None, photos=None):
+def send_telegram_message_async(text, parse_mode=None, reply_markup=None, photos=None, before=None):
     """Фонова відправка — HTTP-відповідь клієнту не чекає Telegram.
 
     photos: [(storage name, caption)] sent first, so the card with its
     buttons stays the last message under them.
+    before: runs first in the same thread (the shipping chat card), and
+    reply_markup may be a callable built after it, so the buttons show
+    what `before` did.
     """
 
     def _run():
         close_old_connections()
         try:
+            if before is not None:
+                try:
+                    before()
+                except Exception:
+                    logger.exception("telegram: step before the message failed")
+            markup = reply_markup() if callable(reply_markup) else reply_markup
             if photos:
                 send_order_photos(photos)
             ok = send_telegram_message(
-                text, fail_silently=True, parse_mode=parse_mode, reply_markup=reply_markup
+                text, fail_silently=True, parse_mode=parse_mode, reply_markup=markup
             )
             if ok:
                 print("[telegram] sent OK")
@@ -506,6 +515,18 @@ def notify_order(order, event="new"):
             photos = []
         if photos:
             extra["photos"] = photos
+    if event in ("new", "paid") and order.pk:
+        # The shipping chat gets its card at the same moment (order/bot_shipping.py);
+        # the shop card's buttons are built after it, so they show «На відправці».
+        try:
+            from order.bot_shipping import auto_send, shipping_chat
+
+            if shipping_chat():
+                pk = order.pk
+                extra["before"] = lambda: auto_send(pk)
+                keyboard = lambda: _fresh_keyboard(pk)  # noqa: E731
+        except Exception:
+            logger.exception("shipping chat hook failed")
     send_telegram_message_async(html_text, parse_mode="HTML", reply_markup=keyboard, **extra)
     # Plain fact for LLM context (order № survives for later «покажи деталі»)
     _remember_agent_notify(
@@ -515,6 +536,14 @@ def notify_order(order, event="new"):
         f"тел={order.phone or '—'} email={order.email or '—'} "
         f"сума={order.total_price} event={event}"
     )
+
+
+def _fresh_keyboard(order_pk):
+    from order.customer_contact import order_keyboard
+    from order.models import Order
+
+    order = Order.objects.filter(pk=order_pk).first()
+    return order_keyboard(order) if order else None
 
 
 def enqueue_order_telegram(order_id, event="new"):

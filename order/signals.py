@@ -55,16 +55,18 @@ def remember_previous_status(sender, instance: Order, **kwargs):
     """Keep the status before this save for the post_save purchase check."""
     previous = None
     previous_ttn = ""
+    previous_payment = None
     if instance.pk:
         row = (
             Order.objects.filter(pk=instance.pk)
-            .values_list("status", "ttn")
+            .values_list("status", "ttn", "payment_type")
             .first()
         )
         if row:
-            previous, previous_ttn = row[0], row[1] or ""
+            previous, previous_ttn, previous_payment = row[0], row[1] or "", row[2]
     instance._status_before_save = previous
     instance._ttn_before_save = previous_ttn
+    instance._payment_before_save = previous_payment
 
 
 @receiver(post_save, sender=Order)
@@ -123,6 +125,23 @@ def move_stock_on_cancel(sender, instance: Order, created, **kwargs):
         import logging
 
         logging.getLogger(__name__).exception("stock move failed for order %s", instance.pk)
+
+
+@receiver(post_save, sender=Order)
+def post_paid_to_shipping_chat(sender, instance: Order, created, **kwargs):
+    """An order that waited for money (LiqPay, prepay, Rozetka online) goes to
+    the shipping chat by itself once a save makes it paid."""
+    if created or kwargs.get("raw") or instance.shipping_sent_at:
+        return
+    if (
+        getattr(instance, "_status_before_save", None) == instance.status
+        and getattr(instance, "_payment_before_save", None) == instance.payment_type
+    ):
+        return
+    from .bot_shipping import auto_eligible, schedule_auto
+
+    if auto_eligible(instance):
+        schedule_auto(instance.pk)
 
 
 @receiver(post_save, sender=Order)

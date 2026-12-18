@@ -34,8 +34,7 @@ class _FakeTelegram:
         return " ".join(p.get("text", "") for p in self.of(method))
 
 
-@override_settings(SITE_URL="https://mrcarpet24.com")
-class ShippingChatTests(_Fixture, TestCase):
+class _ShipSetup(_Fixture):
     def setUp(self):
         TelegramSettings.objects.update_or_create(pk=1, defaults={
             "bot_token": "t", "chat_id": str(MAIN), "message_thread_id": "5",
@@ -64,6 +63,9 @@ class ShippingChatTests(_Fixture, TestCase):
         order.refresh_from_db()
         return order
 
+
+@override_settings(SITE_URL="https://mrcarpet24.com")
+class ShippingChatTests(_ShipSetup, TestCase):
     # ------------------------------------------------------------ card ---
 
     def test_card_has_only_parcel_facts(self):
@@ -222,6 +224,70 @@ class ShippingChatTests(_Fixture, TestCase):
         self.assertIn("<code>8</code>", answer["text"])
         self.assertEqual(answer["message_thread_id"], 8)
         self.assertFalse(bot_shipping.handle_command({"chat": {"id": SHIP}, "text": "/start"}))
+
+
+@override_settings(SITE_URL="https://mrcarpet24.com")
+class AutoPostTests(_ShipSetup, TestCase):
+    """The card appears in the shipping chat together with the order."""
+
+    def _notify(self, order, event="new"):
+        from project.telegram_utils import notify_order
+
+        with patch("project.telegram_utils.send_telegram_message_async") as send, \
+                patch("project.telegram_utils._remember_agent_notify"):
+            notify_order(order, event=event)
+        return send.call_args.kwargs
+
+    def _ship_cards(self):
+        return [p for p in self.tg.of("sendMessage")
+                if p["chat_id"] == str(SHIP) and "На відправку" in p["text"]]
+
+    def test_new_order_posts_card_before_shop_card(self):
+        order = self._order()
+        kwargs = self._notify(order)
+        kwargs["before"]()  # what the background thread runs first
+        self.assertEqual(len(self._ship_cards()), 1)
+        shop_buttons = [b["text"] for b in self._buttons(kwargs["reply_markup"]())]
+        self.assertIn("🚚 На відправці · оновити", shop_buttons)
+        order.refresh_from_db()
+        self.assertIsNotNone(order.shipping_message_id)
+        self._notify(order, event="paid")["before"]()  # no second card
+        self.assertEqual(len(self._ship_cards()), 1)
+
+    def test_liqpay_waits_for_money(self):
+        order = self._order(payment_type=Order.PAYMENT_LIQPAY, status=Order.STATUS_AWAITING_PAYMENT)
+        self.assertNotIn("before", self._notify(order, event="awaiting_payment"))
+        with self.captureOnCommitCallbacks(execute=True):
+            order.status = Order.STATUS_PAID
+            order.save()
+        self.assertEqual(len(self._ship_cards()), 1)
+        self.assertIn("Оплачено, без накладеного платежу", self._ship_cards()[0]["text"])
+
+    def test_rozetka_online_payment_arrives(self):
+        order = self._order(payment_type=Order.PAYMENT_ROZETKA_UNPAID,
+                            source=Order.SOURCE_ROZETKA, rozetka_order_id=77)
+        self._notify(order)["before"]()
+        self.assertEqual(self._ship_cards(), [])
+        with self.captureOnCommitCallbacks(execute=True):
+            order.payment_type = Order.PAYMENT_ROZETKA
+            order.save(update_fields=["payment_type"])
+        self.assertEqual(len(self._ship_cards()), 1)
+
+    def test_test_orders_and_failures(self):
+        self.assertFalse(bot_shipping.auto_send(self._order(is_test=True).pk))
+        self.tg.fail.add("sendMessage")
+        order = self._order()
+        self.assertFalse(bot_shipping.auto_send(order.pk))
+        order.refresh_from_db()
+        self.assertIsNone(order.shipping_sent_at)  # free to try again
+        self.tg.fail.clear()
+        self.assertTrue(bot_shipping.auto_send(order.pk))
+
+    def test_off_without_shipping_chat(self):
+        TelegramSettings.objects.filter(pk=1).update(shipping_chat_id="")
+        kwargs = self._notify(self._order())
+        self.assertNotIn("before", kwargs)
+        self.assertIsInstance(kwargs["reply_markup"], dict)
 
 
 class ThreadFallbackTests(TestCase):

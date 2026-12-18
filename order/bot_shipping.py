@@ -77,6 +77,8 @@ def unpaid(order) -> bool:
 
     if order.payment_type == Order.PAYMENT_ROZETKA_UNPAID:
         return True
+    if order.status == Order.STATUS_AWAITING_PAYMENT:  # LiqPay not paid yet
+        return True
     return order.payment_type == Order.PAYMENT_PREPAY and order.status not in (
         Order.STATUS_PAID, Order.STATUS_SHIPPED, Order.STATUS_COMPLETED,
     )
@@ -276,6 +278,49 @@ def send_card(order) -> tuple[bool, str]:
     )
     order.refresh_from_db()
     return True, "Передано в чат відправок"
+
+
+# ------------------------------------------------------------ automatic ---
+
+
+def auto_eligible(order) -> bool:
+    """Posted by itself once: not a test, not cancelled or shipped, paid if it
+    has to be. Unpaid ones come later, on the save that marks them paid."""
+    from order.models import Order
+
+    return bool(
+        shipping_chat()
+        and not order.shipping_sent_at
+        and not getattr(order, "is_test", False)
+        and order.status not in (Order.STATUS_CANCELLED, Order.STATUS_SHIPPED, Order.STATUS_COMPLETED)
+        and not unpaid(order)
+    )
+
+
+def auto_send(order_pk: int) -> bool:
+    """The new order's card, posted together with the shop chat card.
+
+    shipping_sent_at is claimed with one UPDATE first, so the checkout hook
+    and the «paid» save cannot both post it.
+    """
+    from order.models import Order
+
+    order = Order.objects.filter(pk=order_pk).first()
+    if order is None or not auto_eligible(order):
+        return False
+    now = timezone.now()
+    if not Order.objects.filter(pk=order_pk, shipping_sent_at__isnull=True).update(shipping_sent_at=now):
+        return False
+    order.refresh_from_db()
+    ok, result = send_card(order)
+    if not ok:
+        Order.objects.filter(pk=order_pk, shipping_message_id__isnull=True).update(shipping_sent_at=None)
+        logger.warning("shipping chat: order %s not posted: %s", order_pk, result)
+    return ok
+
+
+def schedule_auto(order_pk: int) -> None:
+    transaction.on_commit(lambda: start_background(auto_send, order_pk))
 
 
 # ------------------------------------------------------- follow the order ---
