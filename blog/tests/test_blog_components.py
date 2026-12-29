@@ -262,6 +262,8 @@ class LiveProductCardsTests(TestCase):
 
 class PageTests(TestCase):
     def setUp(self):
+        # Migrated articles go live by date and would push the fixture out of "related".
+        Article.objects.all().delete()
         self.article = Article.objects.create(
             title="Килимок у ванну: як вибрати",
             status=Article.Status.PUBLISHED,
