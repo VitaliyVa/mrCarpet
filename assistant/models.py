@@ -9,10 +9,14 @@ class AssistantSettings(models.Model):
 
     MODEL_HAIKU = "claude-haiku-5-5"
     MODEL_SONNET = "claude-sonnet-5-5"
+    MODEL_LUNA = "openai/gpt-5.6-luna"  # owner/name = a model on Replicate
     MODEL_CHOICES = (
+        (MODEL_LUNA, "GPT-5.6 Luna через Replicate"),
         (MODEL_HAIKU, "Claude Haiku 5.5 (дешевий, швидкий)"),
         (MODEL_SONNET, "Claude Sonnet 5.5 (розумніший, у ~20 разів дорожчий)"),
     )
+    # Who answers when the chosen model fails (no balance, outage).
+    RESERVE = {MODEL_LUNA: MODEL_HAIKU, MODEL_HAIKU: MODEL_LUNA, MODEL_SONNET: MODEL_LUNA}
 
     enabled = models.BooleanField(
         verbose_name="Чат-бот увімкнений",
@@ -26,14 +30,19 @@ class AssistantSettings(models.Model):
         default="",
         help_text=(
             "Ключ з console.anthropic.com (починається з sk-ant-). "
-            "Порожньо: береться ANTHROPIC_API_KEY з .env сервера."
+            "Порожньо: береться ANTHROPIC_API_KEY з .env сервера. "
+            "Для моделей Replicate не потрібен: там працює REPLICATE_API_TOKEN з .env, той самий, що для фото."
         ),
     )
     model = models.CharField(
         verbose_name="Модель",
         max_length=64,
         choices=MODEL_CHOICES,
-        default=MODEL_HAIKU,
+        default=MODEL_LUNA,
+        help_text=(
+            "Якщо ця модель не відповідає (закінчився баланс, збій), відповідає запасна: "
+            "для Replicate це Claude Haiku, для Claude це GPT-5.6 Luna. Потрібні обидва ключі."
+        ),
     )
     daily_budget_usd = models.DecimalField(
         verbose_name="Ліміт витрат на день, $",
@@ -68,9 +77,19 @@ class AssistantSettings(models.Model):
             getattr(dj_settings, "ANTHROPIC_API_KEY", "") or ""
         ).strip()
 
+    def key_for(self, model: str) -> str:
+        if "/" in model:
+            return (getattr(dj_settings, "REPLICATE_API_TOKEN", "") or "").strip()
+        return self.resolved_api_key()
+
+    def usable_models(self) -> list[str]:
+        """The chosen model, then its reserve; only those that have a key."""
+        models_ = [self.model, self.RESERVE.get(self.model)]
+        return [m for m in models_ if m and self.key_for(m)]
+
     @property
     def is_live(self) -> bool:
-        return bool(self.enabled and self.resolved_api_key())
+        return bool(self.enabled and self.usable_models())
 
 
 class Conversation(models.Model):

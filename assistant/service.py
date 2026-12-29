@@ -1,4 +1,4 @@
-"""One buyer message → one bot reply, through Claude with our tools.
+"""One buyer message → one bot reply, through the chosen model with our tools.
 
 The agent loop runs here, in the request, because every tool needs this
 request's session cart and the reply must arrive in a few seconds.
@@ -12,10 +12,12 @@ import time
 from datetime import timedelta
 from decimal import Decimal
 
+from django.core.cache import cache
 from django.db.models import Sum
 from django.utils import timezone
 
 from .models import AssistantSettings, Conversation, Message
+from .replicate_client import ReplicateClient, ReplicateError
 from .tools import TOOLS, ToolContext, run_tool
 
 logger = logging.getLogger(__name__)
@@ -25,11 +27,15 @@ MAX_TOOL_ROUNDS = 8
 TURN_DEADLINE_SECONDS = 35
 MAX_HISTORY = 60  # API messages kept for the next request
 MAX_OUTPUT_TOKENS = 4000
+# After a failure the reserve model answers at once for this long, so buyers do
+# not wait for a provider that has no balance or is down.
+MODEL_PAUSE_SECONDS = 300
 
 # $ per 1M tokens: input, output (prompts under 100K tokens).
 PRICES = {
     AssistantSettings.MODEL_HAIKU: (Decimal("0.10"), Decimal("0.50")),
     AssistantSettings.MODEL_SONNET: (Decimal("2.00"), Decimal("10.00")),
+    AssistantSettings.MODEL_LUNA: (Decimal("0.20"), Decimal("1.20")),
 }
 
 FALLBACK_TEXT = "Щось пішло не так з мого боку. Напишіть, будь ласка, ще раз."
@@ -38,6 +44,15 @@ FALLBACK_TEXT = "Щось пішло не так з мого боку. Напи�
 def failure_text(exc) -> tuple[str, str]:
     """(what the buyer reads, a short kind for the admin) for a failed turn.
     The reason in plain words, so a buyer knows whether to retry now or later."""
+    if isinstance(exc, ReplicateError):
+        texts = {
+            "timeout": "Відповідь затрималась, сервіс думав задовго. Спробуйте надіслати ще раз.",
+            "connection": "Не вдалося звʼязатися з сервісом ШІ. Спробуйте ще раз за хвилину.",
+            "rate_limit": "Зараз забагато запитів до помічника. Спробуйте за хвилину.",
+            "auth": "Помічник тимчасово на технічній паузі. Спробуйте трохи пізніше.",
+            "billing": "Помічник тимчасово на технічній паузі. Спробуйте трохи пізніше.",
+        }
+        return texts.get(exc.kind, FALLBACK_TEXT), exc.kind
     try:
         import anthropic
     except Exception:  # pragma: no cover
@@ -188,10 +203,38 @@ SYSTEM_PROMPT = """Ти консультант інтернет-магазину
 """
 
 
-def _client(api_key: str):
+def _client(model: str, api_key: str):
+    if "/" in model:
+        return ReplicateClient(api_key)
     import anthropic
 
     return anthropic.Anthropic(api_key=api_key, max_retries=1, timeout=25.0)
+
+
+def _pause_key(model: str) -> str:
+    return "assistant:paused:" + model.replace("/", ":")
+
+
+def _ask(settings: AssistantSettings, models_: list[str], **request):
+    """(model that answered, response). Tries `models_` in order and drops the
+    failed ones from it, so the rest of the turn stays on the working model."""
+    while True:
+        model = models_[0]
+        try:
+            return model, _client(model, settings.key_for(model)).messages.create(model=model, **request)
+        except Exception as exc:
+            if len(models_) == 1:
+                raise
+            kind = failure_text(exc)[1]
+            logger.warning("assistant model %s failed (%s), using %s", model, kind, models_[1])
+            cache.set(_pause_key(model), kind, MODEL_PAUSE_SECONDS)
+            models_.pop(0)
+
+
+def _models_for_turn(settings: AssistantSettings) -> list[str]:
+    models_ = settings.usable_models()
+    # A paused model goes last: still there if the reserve fails too.
+    return sorted(models_, key=lambda m: cache.get(_pause_key(m)) is not None)
 
 
 def spent_today() -> Decimal:
@@ -360,15 +403,16 @@ def run_turn(
     reply_text = ""
     error_kind = ""
     try:
-        client = _client(settings.resolved_api_key())
+        models_ = _models_for_turn(settings)
         started = time.monotonic()
         for _round in range(MAX_TOOL_ROUNDS):
             if time.monotonic() - started > TURN_DEADLINE_SECONDS:
                 logger.warning("assistant turn over deadline (conversation %s)", conversation.pk)
                 reply_text = reply_text or "Шукаю задовго. Напишіть, будь ласка, коротше, що саме шукаєте."
                 break
-            response = client.messages.create(
-                model=settings.model,
+            model, response = _ask(
+                settings,
+                models_,
                 max_tokens=MAX_OUTPUT_TOKENS,
                 system=SYSTEM_PROMPT,
                 tools=TOOLS,
@@ -376,7 +420,7 @@ def run_turn(
                 output_config={"effort": "low"},
                 cache_control={"type": "ephemeral"},
             )
-            tokens_in, tokens_out, cost = _cost(settings.model, response.usage)
+            tokens_in, tokens_out, cost = _cost(model, response.usage)
             conversation.input_tokens += tokens_in
             conversation.output_tokens += tokens_out
             conversation.cost_usd = (conversation.cost_usd or 0) + cost
@@ -492,7 +536,8 @@ def _payload(ctx: ToolContext, reply_text: str = "") -> dict:
         if not cards and "](/" not in reply_text:
             cards = found[:3]
         cards = cards[:6]
-        reply_norm = reply_text.replace("x", "х").replace("X", "х")
+        # "2,5×3,5" and "2.5x3.5" are the same size as our "2.5х3.5".
+        reply_norm = re.sub(r"(\d),(\d)", r"\1.\2", re.sub(r"[xX×]", "х", reply_text))
         payload["products"] = [
             {
                 "id": c["id"],

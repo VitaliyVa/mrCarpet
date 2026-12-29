@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 
 from .models import AssistantSettings, Conversation, Message
 
@@ -22,6 +23,21 @@ class AssistantSettingsForm(forms.ModelForm):
 class AssistantSettingsAdmin(admin.ModelAdmin):
     form = AssistantSettingsForm
     list_display = ("__str__", "enabled", "model", "daily_budget_usd")
+    readonly_fields = ("state",)
+
+    @admin.display(description="Стан")
+    def state(self, obj):
+        from django.core.cache import cache
+
+        from .service import _pause_key
+
+        labels = dict(AssistantSettings.MODEL_CHOICES)
+        rows = []
+        for role, model in (("Основна", obj.model), ("Запасна", obj.RESERVE.get(obj.model))):
+            problem = cache.get(_pause_key(model))
+            status = "немає ключа" if not obj.key_for(model) else f"збій: {problem}" if problem else "ключ є"
+            rows.append((role, labels.get(model, model), status))
+        return format_html_join(mark_safe("<br>"), "{}: {} ({})", rows)
 
     def has_add_permission(self, request):
         return not AssistantSettings.objects.exists()

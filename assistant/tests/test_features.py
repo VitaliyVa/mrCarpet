@@ -150,6 +150,8 @@ class CardSizeOrderTests(CatalogMixin, TestCase):
         run_tool(ctx, "search_products", {"query": "сірий"})
         payload = _payload(ctx, "Є [Mira](/catalog/product/mira-grey/) 2.0x3.0 за 3200 грн")
         self.assertEqual(payload["products"][0]["sizes"][0]["size"], "2.0х3.0")
+        payload = _payload(ctx, "Є [Mira](/catalog/product/mira-grey/) 2,0×3,0 м за 3200 грн")
+        self.assertEqual(payload["products"][0]["sizes"][0]["size"], "2.0х3.0")
 
 
 class ChatCartTests(CatalogMixin, TestCase):
