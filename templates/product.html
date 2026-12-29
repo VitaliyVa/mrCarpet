@@ -855,6 +855,17 @@
         </div>
       </div>
     </div>
+
+    {# Phones: shown by initStickyBuy (pages/product/index.js) while "Додати в кошик" is off the screen #}
+    {% if default_attr and not default_attr.custom_attribute %}
+    <div class="sticky-bar" id="product-sticky-bar" hidden>
+      <div class="sticky-bar__total">
+        <span>{{ default_attr.size|size_cm }}</span>
+        <b>{{ default_attr.get_total_price }} грн</b>
+      </div>
+      <button type="button" class="sticky-bar__btn btn-gold">Додати в кошик</button>
+    </div>
+    {% endif %}
     {% endwith %}
   </div>
 </section>

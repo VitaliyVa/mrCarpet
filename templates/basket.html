@@ -121,7 +121,7 @@
                 </div>
             </div>
 
-            <div class="basket_right__wrapper">
+            <div class="basket_right__wrapper basket_right__wrapper--cart">
                 <div class="basket__promocode basket_right">
                     {% include "includes/basket_promocode_title.html" %}
                     <div class="basket_right_block">
@@ -148,16 +148,24 @@
                         </p>
                     </div>
 
-                    <button class="basket__confirm-order-btn basket_right_btn">
+                    <div class="basket__confirm-order-btn basket_right_btn">
                         <a href="{% url 'checkout' %}" class="btn-gold">Оформити замовлення</a>
-                    </button>
+                    </div>
+
+                    <div class="sticky-bar" id="basket-sticky-bar" hidden>
+                        <div class="sticky-bar__total">
+                            <span>До сплати</span>
+                            <b>{{ cart.get_total_price }} грн.</b>
+                        </div>
+                        <a href="{% url 'checkout' %}" class="sticky-bar__btn btn-gold">Оформити замовлення</a>
+                    </div>
 
                     <div class="basket__calculate-info color_black_sub font-size-14">
                         <p>
                             <span>
                                 Оформляючи замовлення на сайті, Ви погоджуєтесь з нашими
                             </span>
-                            <a href="#">
+                            <a href="{% url 'terms' %}">
                                 <b>Умовами і положеннями</b>
                             </a>
                         </p>

@@ -1,6 +1,7 @@
 import { initPromocode, restorePromocode } from "./promocode";
 import { initNovaPost, getNovaPostData, prefillNovaPost } from "./nova-post";
 import { initOrderForm } from "./order-form";
+import { initStickyBar } from "../../module/sticky_bar";
 
 const checkboxItems = document.querySelectorAll(".basket__checkbox-item");
 
@@ -28,40 +29,26 @@ document.addEventListener("click", ({ target }) => {
 initPromocode();
 initNovaPost();
 initOrderForm();
-initStickyConfirm();
 
-// On a phone the confirm button sits at the very bottom, under the summary.
-// While it is still below the screen, a bar with the total and a copy of the
-// button stays at the bottom; it disappears once the real button is visible.
-function initStickyConfirm() {
-  const bar = document.getElementById("checkout-sticky-bar");
-  const mainBtn = document.querySelector(".basket__to-order-btn");
-  if (!bar || !mainBtn || !("IntersectionObserver" in window)) return;
-
-  const stickyBtn = bar.querySelector(".basket__sticky-btn");
-  const stickyTotal = document.getElementById("checkout-sticky-total");
-  const totalEl = document.querySelector(".basket__calculate-total-price-value");
-  const phone = window.matchMedia("(max-width: 720px)");
-
-  stickyBtn?.addEventListener("click", () => mainBtn.click());
-
-  const setVisible = (show) => {
-    bar.hidden = !show;
-    document.body.classList.toggle("has-checkout-sticky-bar", show);
-    if (show && stickyTotal && totalEl) {
-      stickyTotal.textContent = totalEl.textContent.trim();
-    }
-  };
-
-  let below = false;
-  const update = () => setVisible(phone.matches && below);
-
-  new IntersectionObserver(([entry]) => {
-    below = !entry.isIntersecting && entry.boundingClientRect.top > 0;
-    update();
-  }).observe(mainBtn);
-
-  phone.addEventListener?.("change", update);
+// Cart: "Оформити замовлення". Checkout: "Підтвердити".
+const updateStickyBar = initStickyBar({
+  bar: document.getElementById("basket-sticky-bar"),
+  main: document.querySelector(
+    ".basket__to-order-btn, .basket__confirm-order-btn"
+  ),
+  sync: (bar) => {
+    const total = document.querySelector(".basket__calculate-total-price-value");
+    if (total) bar.querySelector("b").textContent = total.textContent.trim();
+  },
+});
+const totalRow = document.querySelector(".basket__calculate-total-price");
+if (updateStickyBar && totalRow) {
+  // Quantity, removal and promocode change the total while the bar is on.
+  new MutationObserver(updateStickyBar).observe(totalRow, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {

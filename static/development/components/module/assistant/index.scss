@@ -58,9 +58,19 @@ $ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-// The checkout sticky bar sits at the very bottom on phones.
-body.has-checkout-sticky-bar .assistant-widget {
-  bottom: 92px;
+// The sticky buy bar (product, cart, checkout) sits at the very bottom on phones:
+// the launcher moves above it and shrinks to the icon.
+body.has-sticky-bar .assistant-widget {
+  bottom: 88px;
+
+  &:not(.is-open) .assistant-launcher {
+    width: 52px;
+    padding: 0 6px;
+  }
+
+  .assistant-launcher-label {
+    display: none;
+  }
 }
 
 // Out of the way while the catalog menu, search or the phone filter panel is open.

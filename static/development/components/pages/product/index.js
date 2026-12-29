@@ -7,6 +7,7 @@ import "./index.scss";
 import "./review-write-modal.scss";
 import { initProductArViewer } from "./ar-viewer";
 import { initProductGalleryLightbox } from "./gallery-lightbox";
+import { initStickyBar } from "../../module/sticky_bar";
 
 Swiper.use([Thumbs, Navigation]);
 
@@ -56,6 +57,43 @@ if (typeof window !== "undefined") {
 }
 
 initProductGalleryLightbox(product_main_swiper);
+initStickyBuy();
+
+// Phones: price, chosen size and "Додати в кошик" stay at hand while the real
+// button is off the screen. Cut-to-length rugs need width and length first, so
+// they keep only the button in the page.
+function initStickyBuy() {
+  const product = document.querySelector(".product");
+  const info = product?.querySelector(".product__info");
+  if (!info || product.querySelector(".custom-size-block")) return;
+
+  const update = initStickyBar({
+    bar: document.getElementById("product-sticky-bar"),
+    main: product.querySelector(".add-to-cart"),
+    pastToo: true,
+    sync: (bar) => {
+      const price = info.querySelector(".cart_item_price-value");
+      const active = info.querySelector(".size-label.active");
+      const size = info.querySelector(
+        `.product__size-cm-value[data-for="${active?.dataset.item}"]`
+      );
+      if (price) {
+        bar.querySelector("b").textContent = `${price.textContent.trim()} грн`;
+      }
+      bar.querySelector("span").textContent = (size || active)?.textContent.trim() || "";
+    },
+  });
+  if (!update) return;
+
+  // The size chips change the price and hide the button of a sold out size.
+  new MutationObserver(update).observe(info, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["class", "hidden"],
+  });
+}
 
 function positionBadgeTooltip(anchor, tooltip) {
   tooltip.style.display = "block";

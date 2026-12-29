@@ -519,12 +519,12 @@
                         </p>
                     </div>
 
-                    <div class="basket__sticky-bar" id="checkout-sticky-bar" hidden>
-                        <div class="basket__sticky-total">
+                    <div class="sticky-bar" id="basket-sticky-bar" hidden>
+                        <div class="sticky-bar__total">
                             <span>До сплати</span>
-                            <b id="checkout-sticky-total">{{ cart.get_total_price }} грн.</b>
+                            <b>{{ cart.get_total_price }} грн.</b>
                         </div>
-                        <button type="button" class="basket__sticky-btn btn-gold">Підтвердити</button>
+                        <button type="button" class="sticky-bar__btn btn-gold">Підтвердити</button>
                     </div>
 
                     <button class="basket__to-order-btn basket_right_btn btn-gold">

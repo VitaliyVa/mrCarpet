@@ -747,45 +747,6 @@
     margin: 35px 0 20px;
   }
 
-  &__sticky-bar {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 900;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-    background: #fff;
-    box-shadow: 0 -4px 16px rgba(69, 63, 58, 0.12);
-
-    &[hidden] {
-      display: none;
-    }
-  }
-
-  &__sticky-total {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 13px;
-    line-height: 1.2;
-    color: #89817c;
-
-    b {
-      font-size: 18px;
-      color: #a46c46;
-    }
-  }
-
-  &__sticky-btn {
-    flex: 0 0 auto;
-    padding: 14px 22px;
-    font-size: 15px;
-  }
-
   &__comment {
     margin-top: 40px;
 
@@ -1270,7 +1231,19 @@
   }
 }
 
-// Room for the fixed confirm bar on the checkout page (phones only).
-body.has-checkout-sticky-bar {
-  padding-bottom: 76px;
+// Cart on phones: total and "Оформити замовлення" first, promocode after them,
+// so the button is on the first screen.
+@media (max-width: 720px) {
+  .basket__items {
+    padding-bottom: 0;
+  }
+
+  .basket_right__wrapper--cart {
+    display: flex;
+    flex-direction: column;
+
+    .basket__calculate {
+      order: -1;
+    }
+  }
 }

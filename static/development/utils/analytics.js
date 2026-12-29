@@ -283,7 +283,7 @@ function bindCtaClicks() {
   document.addEventListener("click", (e) => {
     // Not add-to-cart (has add_to_cart) and not the checkout submit (checkout_submit).
     const cta = e.target.closest(
-      ".basket__confirm-order-btn a, .basket__empty-btn, .success__back-to-main-btn a, .checkout-notification__action"
+      ".basket__confirm-order-btn a, a.sticky-bar__btn, .basket__empty-btn, .success__back-to-main-btn a, .checkout-notification__action"
     );
     if (!cta) return;
     const label =

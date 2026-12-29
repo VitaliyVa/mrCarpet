@@ -274,6 +274,20 @@ class CheckoutFormAndLabelsTests(TestCase):
         self.assertIn('class="btn-gold">Оформити замовлення</a>', html)
         self.assertNotIn("Замовлення підтверджую", html)
 
+    def test_phone_sticky_bar_on_product_cart_and_checkout(self):
+        """The buy button stays on the phone screen all the way to the order."""
+        self._with_cart()
+        product = self.client.get(self.product.get_absolute_url()).content.decode()
+        self.assertEqual(product.count('id="product-sticky-bar"'), 1)
+        cart = self.client.get("/cart/").content.decode()
+        self.assertIn('<a href="/checkout/" class="sticky-bar__btn btn-gold">Оформити замовлення</a>', cart)
+        checkout = self.client.get("/checkout/").content.decode()
+        for html in (cart, checkout):
+            self.assertEqual(html.count('id="basket-sticky-bar"'), 1)
+        for page, bar in (("product", "product-sticky-bar"), ("basket", "basket-sticky-bar")):
+            self.assertIn(bar, (BUNDLES / page / "index.js").read_text(encoding="utf-8"))
+            self.assertIn(".sticky-bar", (BUNDLES / page / "index.css").read_text(encoding="utf-8"))
+
     def test_pdp_add_to_cart_label(self):
         html = self.client.get(self.product.get_absolute_url(), secure=True).content.decode()
         btn = re.search(r'<button\s+type="button"\s+class="add-to-cart btn-gold"[^>]*>(.*?)</button>', html, re.S)
